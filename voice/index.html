@@ -27,6 +27,7 @@ header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}.dot.on{background:#2f9e5a}.dot.busy{background:#d49a1c}
 main .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;padding-top:22px}
 @media(max-width:900px){main .grid{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:901px){#textCard{display:flex;flex-direction:column}#textCard textarea{flex:1 1 auto;min-height:320px}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 textarea{width:100%;min-height:260px;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg);font-size:16px;line-height:1.7}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -92,7 +93,7 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 
 <main class="wrap">
   <div class="grid">
-    <section class="card" aria-labelledby="h-text">
+    <section class="card" id="textCard" aria-labelledby="h-text">
       <div class="row between"><h2 id="h-text">읽을 글</h2><span class="small" id="count">0자</span></div>
       <p class="small" style="margin:4px 0 10px">긴 글은 문장 단위로 나눠 차례로 만들어요.</p>
       <textarea id="text" aria-label="읽을 글"></textarea>
@@ -216,6 +217,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=20261214b"></script>
 </body>
 </html>
