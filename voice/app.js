@@ -22,7 +22,7 @@ const BASE = [
 const STYLES = [
   { id: 'news', name: '뉴스 앵커', f: 3, m: 7, speed: 1.05, pitch: 0, tone: 2, pause: 0.9 },
   { id: 'narr', name: '차분한 내레이션', f: 2, m: 8, speed: 0.9, pitch: -1, tone: -1.5, pause: 1.3 },
-  { id: 'ad', name: '밝은 광고 톤', f: 1, m: 5, speed: 1.12, pitch: 1.5, tone: 3, pause: 0.8 },
+  { id: 'ad', name: '밝은 광고 톤', f: 1, m: 5, speed: 1.1, pitch: 1.5, tone: 3, pause: 0.8 },
   { id: 'yt', name: '유튜브 정보 채널', f: 3, m: 5, speed: 1.15, pitch: 0.5, tone: 1.5, pause: 0.7 },
   { id: 'tale', name: '동화 낭독', f: 0, m: 8, speed: 0.85, pitch: 1, tone: -1, pause: 1.5 },
   { id: 'book', name: '오디오북', f: 4, m: 6, speed: 0.95, pitch: -0.5, tone: -2, pause: 1.2 },
