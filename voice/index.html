@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한국어 AI 음성 생성기</title>
+<meta name="claude:search" content="한국어 글을 AI 목소리로 읽어 주는 음성 생성기. 남성·여성 목소리를 고르고 속도·높낮이·음색을 조절해 들어 보고 mp3로 내려받는다. 숫자와 단위를 한국어 발음으로 바꿔 읽고, 올린 목소리 샘플을 분석해 비슷한 스타일의 목소리를 만들어 저장할 수 있다. TTS, 텍스트 음성 변환, 내레이션 도구.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eef0);--mute:light-dark(#5b636b,#93a2a8);--line:light-dark(#dfe3e6,#243238);--panel:light-dark(#f4f6f7,#131d20);--teal:light-dark(#0b5d63,#4fb3b9);--teal-ink:light-dark(#ffffff,#06272a);--wash:light-dark(#e6f0f0,#0f2a2d);--warn:light-dark(#a3361b,#f08a6c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Noto Serif KR",serif;font-weight:700;line-height:1.15;margin:0}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:22px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:44px;padding:0 16px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,label.chip:focus-within{outline:3px solid var(--teal);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.pri{background:var(--teal);color:var(--teal-ink);border-color:var(--teal);font-weight:700}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;padding-top:26px;padding-bottom:18px}
+header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.pill{display:inline-flex;gap:8px;align-items:center;font-size:14px;border:1px solid var(--line);border-radius:999px;padding:6px 14px;background:var(--panel)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}.dot.on{background:#2f9e5a}.dot.busy{background:#d49a1c}
+main .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;padding-top:22px}
+@media(max-width:900px){main .grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+textarea{width:100%;min-height:260px;resize:vertical;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--bg);font-size:16px;line-height:1.7}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.small{font-size:14px;color:var(--mute)}
+details{margin-top:12px}summary{cursor:pointer;color:var(--teal);font-weight:500;min-height:32px}
+.preview{white-space:pre-wrap;background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:8px;font-size:15px;max-height:220px;overflow:auto}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:10px 0 12px}
+.seg button{border:0;border-radius:0;background:transparent}.seg button[aria-pressed=true]{background:var(--teal);color:var(--teal-ink);font-weight:700}
+.voices{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+label.chip{display:block;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--bg);cursor:pointer}
+label.chip input{position:absolute;opacity:0;pointer-events:none}
+label.chip b{display:block;font-weight:700}label.chip span{font-size:13px;color:var(--mute)}
+label.chip:has(input:checked){border-color:var(--teal);box-shadow:inset 0 0 0 2px var(--teal);background:var(--wash)}
+.empty{color:var(--mute);font-size:14px;padding:6px 0}
+.slider{margin-top:14px}.slider .row{justify-content:space-between}
+.slider output{font-weight:700;color:var(--teal)}
+input[type=range]{width:100%;accent-color:var(--teal);height:32px}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:-4px}
+select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 10px;width:100%}
+.go{width:100%;margin-top:16px;font-size:18px;min-height:54px}
+.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;width:0;background:var(--teal);transition:width .2s}
+.player{margin-top:22px;background:var(--teal);color:var(--teal-ink);border-radius:18px;padding:18px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+.player button{border-color:transparent}
+.play{width:64px;height:64px;border-radius:50%;font-size:24px;background:var(--teal-ink);color:var(--teal);padding:0}
+.player canvas{width:100%;height:76px;display:block;cursor:pointer}
+.player .meta{font-size:14px;opacity:.9;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dl{background:var(--teal-ink);color:var(--teal);font-weight:700}
+@media(max-width:600px){.player{grid-template-columns:auto minmax(0,1fr)}.player .dlbox{grid-column:1/-1}.dl{width:100%}}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin:22px auto 40px}
+@media(max-width:900px){.lower{grid-template-columns:minmax(0,1fr)}}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:22px;color:var(--teal)}.stat span{font-size:13px;color:var(--mute)}
+.mix div{display:grid;grid-template-columns:7em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:14px;margin-top:6px}
+.mix i{display:block;height:10px;border-radius:99px;background:var(--teal)}
+input[type=text]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);flex:1}
+input[type=file]{max-width:100%}
+.consent{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:12px 0}.consent input{width:22px;height:22px;margin-top:2px;accent-color:var(--teal)}
+ul.list{list-style:none;margin:10px 0 0;padding:0}
+ul.list li{border-top:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+ul.list .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ul.list .acts{display:flex;gap:6px}ul.list .acts button{padding:0 12px}
+.msg{font-size:14px;margin-top:8px;min-height:1.4em}.msg.err{color:var(--warn)}
+.styles{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.styles button{min-height:40px;border-radius:999px;padding:0 14px;font-size:15px}
+.styles button[aria-pressed=true]{background:var(--teal);color:var(--teal-ink);border-color:var(--teal);font-weight:700}
+.quick{width:100%;margin-top:12px}
+#diagLog{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:220px;overflow:auto;margin:8px 0}
+.boot{display:none;background:var(--warn);color:#fff;padding:12px 18px;font-size:15px}.boot.on{display:block}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="boot" id="bootErr" role="alert"></div>
+<header><div class="wrap">
+  <div><h1>한국어 AI 음성 생성기</h1>
+  <p>글을 넣고 목소리를 고르면 브라우저 안에서 바로 읽어 줘요. 숫자와 단위는 한국어 발음으로 바꿔 읽고, mp3로 내려받을 수 있어요.</p></div>
+  <span class="pill" id="modelPill"><i class="dot" id="modelDot"></i><span id="modelText">음성 모델 대기 중</span></span>
+</div></header>
+
+<main class="wrap">
+  <div class="grid">
+    <section class="card" aria-labelledby="h-text">
+      <div class="row between"><h2 id="h-text">읽을 글</h2><span class="small" id="count">0자</span></div>
+      <p class="small" style="margin:4px 0 10px">긴 글은 문장 단위로 나눠 차례로 만들어요.</p>
+      <textarea id="text" aria-label="읽을 글"></textarea>
+      <details id="prevBox"><summary>읽는 대로 바꾼 글 보기</summary><div class="preview" id="preview"></div></details>
+    </section>
+
+    <section class="card" aria-labelledby="h-voice">
+      <h2 id="h-voice">목소리</h2>
+      <p class="small" style="margin:8px 0 0">말투 프리셋 · 한 번 누르면 목소리·속도·높낮이·음색·쉼이 한꺼번에 맞춰져요</p>
+      <div class="styles" id="styles" role="group" aria-label="말투 프리셋"></div>
+      <div class="seg" role="group" aria-label="목소리 종류">
+        <button type="button" data-g="f" aria-pressed="true">여성</button>
+        <button type="button" data-g="m" aria-pressed="false">남성</button>
+        <button type="button" data-g="c" aria-pressed="false">내 목소리</button>
+      </div>
+      <div class="voices" id="voices" role="radiogroup" aria-label="목소리 고르기"></div>
+
+      <div class="slider"><div class="row"><label for="speed">속도</label><output id="speedV"></output></div>
+        <input type="range" id="speed" min="0.7" max="1.6" step="0.05" value="1"><div class="ends"><span>느리게</span><span>빠르게</span></div></div>
+      <div class="slider"><div class="row"><label for="pitch">높낮이</label><output id="pitchV"></output></div>
+        <input type="range" id="pitch" min="-8" max="8" step="0.5" value="0"><div class="ends"><span>낮게</span><span>높게</span></div></div>
+      <div class="slider"><div class="row"><label for="tone">음색</label><output id="toneV"></output></div>
+        <input type="range" id="tone" min="-6" max="6" step="0.5" value="0"><div class="ends"><span>따뜻하게</span><span>또렷하게</span></div></div>
+      <div class="slider"><div class="row"><label for="pause">문장 사이 쉼</label><output id="pauseV"></output></div>
+        <input type="range" id="pause" min="0.4" max="2" step="0.1" value="1"><div class="ends"><span>짧게</span><span>길게</span></div></div>
+      <div class="slider"><label for="steps">품질</label>
+        <select id="steps"><option value="5">빠르게 (5단계)</option><option value="8" selected>보통 (8단계)</option><option value="12">고음질 (12단계, 느림)</option></select></div>
+      <div class="row" style="margin-top:12px"><button type="button" id="resetBtn">기본값으로</button><button type="button" id="savePresetBtn">지금 설정을 내 목소리로 저장</button></div>
+
+      <button type="button" class="pri go" id="genBtn">음성 만들기</button>
+      <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+      <div class="msg" id="genMsg" role="status"></div>
+      <button type="button" class="quick" id="quickBtn">기기 음성으로 바로 듣기</button>
+      <p class="small" style="margin:4px 0 0">AI 모델을 받는 동안에도 기기에 있는 한국어 음성으로 바로 들어 볼 수 있어요. 이 소리는 mp3로 저장되지 않아요.</p>
+      <details id="diagBox"><summary>진단 기록</summary><pre id="diagLog">기록이 아직 없어요.</pre><button type="button" id="diagCopy">기록 복사</button></details>
+    </section>
+  </div>
+
+  <section class="player" aria-label="재생">
+    <button type="button" class="play" id="playBtn" aria-label="재생" disabled>▶</button>
+    <div><canvas id="wave" aria-label="파형"></canvas>
+      <div class="meta"><span id="nowText">아직 만든 음성이 없어요</span><span id="time">0:00 / 0:00</span></div></div>
+    <div class="dlbox"><button type="button" class="dl" id="dlBtn" disabled>mp3 내려받기</button></div>
+    <audio id="audio" preload="auto"></audio>
+  </section>
+
+  <div class="lower">
+    <section class="card" aria-labelledby="h-clone">
+      <h2 id="h-clone">원하는 목소리 스타일 만들기</h2>
+      <p class="small" style="margin:6px 0 0">마음에 드는 목소리 녹음 파일(10~60초, mp3·wav·m4a)을 올리면 음높이·억양 폭·말 빠르기·밝기를 재서 가장 비슷한 목소리 조합과 설정을 찾아요.</p>
+      <label class="consent"><input type="checkbox" id="consent"><span>이 녹음은 제 목소리이거나, 목소리 주인에게 사용 동의를 받았어요.</span></label>
+      <div class="row"><input type="file" id="sample" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.flac" aria-label="목소리 샘플 파일"></div>
+      <div class="row" style="margin-top:10px"><button type="button" class="pri" id="analyzeBtn" disabled>분석해서 맞추기</button></div>
+      <div class="msg" id="anMsg" role="status"></div>
+      <div id="anOut" hidden>
+        <div class="stats" id="stats"></div>
+        <p class="small" style="margin:14px 0 0">가장 가까운 기본 목소리 조합</p>
+        <div class="mix" id="mix"></div>
+        <p class="small" id="applied" style="margin-top:10px"></p>
+        <div class="row" style="margin-top:10px"><input type="text" id="presetName" placeholder="목소리 이름 (예: 차분한 내레이션)" aria-label="목소리 이름"><button type="button" id="hearBtn">미리듣기</button><button type="button" class="pri" id="saveAnBtn">저장</button></div>
+      </div>
+      <p class="note">음색 자체를 복제하지는 않아요. 기본 목소리 10개를 섞고 높낮이·속도·음색을 맞춰 비슷한 느낌을 만드는 방식이라, 성별·음높이·말투 빠르기·밝기는 꽤 가깝게, 목소리 고유의 질감은 대략적으로 따라가요.</p>
+      <h2 style="margin-top:20px;font-size:18px">저장한 내 목소리</h2>
+      <ul class="list" id="presets"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="h-hist">
+      <div class="row between"><h2 id="h-hist">최근 생성 기록</h2><button type="button" id="clearHist">모두 지우기</button></div>
+      <ul class="list" id="hist"></ul>
+      <p class="note">기록은 이 브라우저에만 최근 30개까지 저장돼요.</p>
+    </section>
+  </div>
+</main>
+
+<footer><div class="wrap">음성 모델: Supertonic 3 (Supertone, OpenRAIL-M) · 처음 한 번 약 145MB를 내려받고, 이후 합성은 모두 이 기기 안에서 해요.</div></footer>
+
+<script>
+{
+  // 앱 스크립트가 못 뜨더라도 화면이 멈춘 채로 있지 않도록: 오류 알림 + 기기 음성 미리듣기
+  const errs = [];
+  const log = (t) => { errs.push(t); if (window.__diag) window.__diag(t); else { const el = document.getElementById('diagLog'); if (el) el.textContent = errs.join('\n'); } };
+  window.addEventListener('error', (e) => log('오류: ' + (e.message || (e.target && (e.target.src || e.target.href)) || '알 수 없음')), true);
+  window.addEventListener('unhandledrejection', (e) => log('오류: ' + ((e.reason && e.reason.message) || e.reason)));
+  setTimeout(() => {
+    if (window.__appStarted) return;
+    const b = document.getElementById('bootErr');
+    b.textContent = 'AI 음성 엔진 화면을 불러오지 못했어요. "기기 음성으로 바로 듣기"는 쓸 수 있어요. 진단 기록: ' + (errs.join(' / ') || '스크립트가 응답하지 않음');
+    b.classList.add('on');
+  }, 9000);
+  const speak = () => {
+    const ss = window.speechSynthesis;
+    const btn = document.getElementById('quickBtn');
+    if (!ss) { log('이 브라우저는 기기 음성을 지원하지 않아요'); btn.textContent = '이 브라우저는 기기 음성을 지원하지 않아요'; return; }
+    if (ss.speaking) { ss.cancel(); btn.textContent = '기기 음성으로 바로 듣기'; return; }
+    let text = document.getElementById('text').value.trim();
+    if (!text) return;
+    if (window.__norm) { try { text = window.__norm(text); } catch {} }
+    const vs = ss.getVoices().filter((v) => /^ko/i.test(v.lang));
+    const g = (document.querySelector('.seg button[aria-pressed=true]') || {}).dataset;
+    const male = g && g.g === 'm';
+    const pick = vs.find((v) => male ? /male|남|injoon|minsu|hyunsu|sang/i.test(v.name) && !/female/i.test(v.name) : /female|여|heami|sunhi|yuna|seoyeon|jimin/i.test(v.name)) || vs[0];
+    const sp = +document.getElementById('speed').value || 1, pt = +document.getElementById('pitch').value || 0;
+    const parts = text.split(/(?<=[.!?。…\n])\s+/).filter(Boolean);
+    parts.forEach((t, i) => {
+      const u = new SpeechSynthesisUtterance(t);
+      u.lang = 'ko-KR'; if (pick) u.voice = pick;
+      u.rate = Math.max(0.5, Math.min(2, sp));
+      u.pitch = Math.max(0, Math.min(2, Math.pow(2, pt / 12) * (male && !pick ? 0.8 : 1)));
+      if (i === parts.length - 1) u.onend = u.onerror = () => { btn.textContent = '기기 음성으로 바로 듣기'; };
+      ss.speak(u);
+    });
+    btn.textContent = '기기 음성 멈추기';
+    if (!vs.length) log('기기에 한국어 음성이 없어 기본 음성으로 읽어요');
+  };
+  document.getElementById('quickBtn').addEventListener('click', speak);
+  document.getElementById('diagCopy').addEventListener('click', () => {
+    const t = document.getElementById('diagLog').textContent;
+    try { navigator.clipboard.writeText(t).then(() => { document.getElementById('diagCopy').textContent = '복사했어요'; }, () => {}); } catch {}
+  });
+  if (window.speechSynthesis) speechSynthesis.getVoices();
+}
+</script>
+<script src="vendor/lame.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

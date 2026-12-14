@@ -1,0 +1,49 @@
+{
+ "duration_predictor.onnx": {
+  "size": 3700147,
+  "parts": [
+   "duration_predictor.onnx.0.bin"
+  ]
+ },
+ "text_encoder.onnx": {
+  "size": 36416150,
+  "parts": [
+   "text_encoder.onnx.0.bin",
+   "text_encoder.onnx.1.bin"
+  ]
+ },
+ "tts.json": {
+  "size": 8253,
+  "parts": [
+   "tts.json.0.bin"
+  ]
+ },
+ "unicode_indexer.bin": {
+  "size": 262144,
+  "parts": [
+   "unicode_indexer.bin.0.bin"
+  ]
+ },
+ "vector_estimator.onnx": {
+  "size": 78400833,
+  "parts": [
+   "vector_estimator.onnx.0.bin",
+   "vector_estimator.onnx.1.bin",
+   "vector_estimator.onnx.2.bin",
+   "vector_estimator.onnx.3.bin"
+  ]
+ },
+ "vocoder.onnx": {
+  "size": 25991073,
+  "parts": [
+   "vocoder.onnx.0.bin",
+   "vocoder.onnx.1.bin"
+  ]
+ },
+ "voice.bin": {
+  "size": 517168,
+  "parts": [
+   "voice.bin.0.bin"
+  ]
+ }
+}
