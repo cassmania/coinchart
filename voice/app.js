@@ -323,7 +323,18 @@ async function render(text, { weights, speed, pitch, tone, steps, pause = 1 }, o
   for (let i = 0; i < parts.length; i++) {
     if (stopFlag) throw new Error('멈췄어요.');
     onProg && onProg(i, parts.length);
-    const w = await call('synth', { text: parts[i].text, weights, speed: (1.05 * speed) / p, steps, seed: seed + i });
+    const args = { text: parts[i].text, weights, speed: (1.05 * speed) / p, steps, seed: seed + i };
+    let w = await call('synth', args);
+    let st = audioStats(w);
+    if (st.bad > 0 || st.peak < 0.005) {
+      // 계산 결과가 비었으면 다른 시작값·단계로 한 번 더
+      diag(`문장 ${i + 1} 소리가 비어서 다시 만들어요 (${fmtStats(st)})`);
+      w = await call('synth', { ...args, seed: args.seed + 7919, steps: Math.max(8, steps) });
+      st = audioStats(w);
+    }
+    if (st.bad > 0 || st.peak < 0.005) {
+      throw new Error(`문장 ${i + 1}의 소리가 비어 있어요. 이 기기·브라우저에서 AI 계산이 제대로 안 되는 것 같아요 (${fmtStats(st)})`);
+    }
     out.push(w);
     if (parts[i].pause) out.push(dsp.silence(SR, (parts[i].pause * pause * p) / speed));
   }
@@ -394,7 +405,7 @@ async function generate() {
     current.mp3 = blob;
     $('dlBtn').disabled = false;
     mp3Stats(blob).then((m) => m && diag('mp3 소리: ' + fmtStats(m))).catch((e) => diag('mp3 확인 못 함: ' + (e.message || e)));
-    msg('genMsg', `완성! ${fmt(sec)} 길이예요.`);
+    msg('genMsg', `완성! ${fmt(sec)} 길이예요. 소리 크기도 확인했어요(평균 ${st.rms.toFixed(2)}).`);
     const item = { id: String(Date.now()), at: Date.now(), text, voice: v.name, settings: { speed: S.speed, pitch: S.pitch, tone: S.tone }, sec, mp3: blob };
     await histPut(item);
     await pruneHist();
