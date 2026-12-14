@@ -145,6 +145,18 @@ async function loadOwn(onBytes) {
   for (const [name, m] of Object.entries(man)) m.parts.forEach((p, i) => jobs.push({ name, i, url: new URL(p, base).href }));
   await pool(jobs, 3, async (j) => { const { b, fromCache } = await fetchBytes(j.url, cache, onBytes); if (fromCache) hits++; (got[j.name] ||= [])[j.i] = b; });
   diag(`모델 조각 ${jobs.length}개 받음 (캐시에서 ${hits}개)`);
+  // 파일 크기가 맞지 않으면(캐시가 깨졌으면) 그 파일만 캐시를 지우고 새로 받기
+  for (const [name, m] of Object.entries(man)) {
+    let n = 0; (got[name] || []).forEach((a) => (n += a ? a.length : 0));
+    if (m.size && n !== m.size) {
+      diag(`${name} 크기가 달라서(${n} / ${m.size}) 새로 받아요`);
+      for (let i = 0; i < m.parts.length; i++) {
+        const u = new URL(m.parts[i], base).href;
+        if (cache) { try { await cache.delete(u); } catch {} }
+        got[name][i] = (await fetchBytes(u + '?r=' + Date.now(), null, () => {})).b;
+      }
+    }
+  }
   return got;
 }
 async function loadNpm(onBytes) {
@@ -323,6 +335,33 @@ async function render(text, { weights, speed, pitch, tone, steps, pause = 1 }, o
 }
 
 const yieldUI = () => new Promise((r) => setTimeout(r, 0));
+
+// 소리 크기 재기: 최고값·평균(RMS)·잘못된 값(NaN) 개수
+function audioStats(x) {
+  let peak = 0, sum = 0, bad = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    if (!Number.isFinite(v)) { bad++; continue; }
+    const a = Math.abs(v); if (a > peak) peak = a; sum += v * v;
+  }
+  return { peak, rms: x.length ? Math.sqrt(sum / x.length) : 0, bad };
+}
+const fmtStats = (st) => `최고 ${st.peak.toFixed(3)} · 평균(RMS) ${st.rms.toFixed(3)} · 잘못된 값 ${st.bad}개`;
+// mp3를 다시 풀어서 소리가 들어 있는지 재기
+async function mp3Stats(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  const ac = new AC();
+  try { const buf = await ac.decodeAudioData(await blob.arrayBuffer()); return audioStats(buf.getChannelData(0)); }
+  finally { try { ac.close(); } catch {} }
+}
+// 엔진이 망가진 값을 내면 모델 캐시를 지우고 다음에 새로 받게
+async function resetEngine() {
+  try { if (typeof caches !== 'undefined') await caches.delete(CACHE); } catch {}
+  try { if (worker) worker.terminate(); } catch {}
+  worker = null; mainMod = null; engineP = null;
+  setModel('', '음성 모델을 다시 받아야 해요');
+}
 let current = null; // {samples, mp3, name, text}
 
 async function generate() {
@@ -341,6 +380,12 @@ async function generate() {
     const y = await render(text, { weights: v.weights, speed: +S.speed, pitch: +S.pitch, tone: +S.tone, pause: +S.pause, steps: +S.steps }, (i, n) => {
       setBar(i / n); msg('genMsg', `문장 ${Math.min(i + 1, n)} / ${n} 만드는 중…`);
     });
+    const st = audioStats(y);
+    diag('만든 소리: ' + fmtStats(st));
+    if (st.bad > 0 || st.peak < 0.01) {
+      await resetEngine();
+      throw new Error('만든 소리가 비어 있어요. 음성 모델을 새로 받도록 정리했으니 "음성 만들기"를 한 번 더 눌러 주세요');
+    }
     const sec = y.length / SR;
     msg('genMsg', `완성! ${fmt(sec)} 길이, ${((performance.now() - t0) / 1000).toFixed(1)}초 걸렸어요. mp3로 바꾸는 중…`);
     loadPlayer(y, null, `${v.name} · ${text.slice(0, 24)}${text.length > 24 ? '…' : ''}`, text, true);
@@ -348,6 +393,7 @@ async function generate() {
     const blob = new Blob([mp3], { type: 'audio/mpeg' });
     current.mp3 = blob;
     $('dlBtn').disabled = false;
+    mp3Stats(blob).then((m) => m && diag('mp3 소리: ' + fmtStats(m))).catch((e) => diag('mp3 확인 못 함: ' + (e.message || e)));
     msg('genMsg', `완성! ${fmt(sec)} 길이예요.`);
     const item = { id: String(Date.now()), at: Date.now(), text, voice: v.name, settings: { speed: S.speed, pitch: S.pitch, tone: S.tone }, sec, mp3: blob };
     await histPut(item);
@@ -370,6 +416,7 @@ function loadPlayer(samples, mp3, name, text, autoplay) {
   current = { samples, mp3, name, text };
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(mp3 || new Blob([dsp.wavBytes(samples, SR)], { type: 'audio/wav' }));
+  audio.muted = false; audio.volume = 1;
   audio.src = url;
   $('playBtn').disabled = false;
   $('dlBtn').disabled = !mp3;
@@ -454,6 +501,7 @@ async function onHist(e) {
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     const buf = await ac.decodeAudioData(await h.mp3.arrayBuffer());
     ac.close();
+    diag('기록 mp3 소리: ' + fmtStats(audioStats(buf.getChannelData(0))));
     current = null;
     loadPlayer(buf.getChannelData(0), h.mp3, `${h.voice} · ${h.text.slice(0, 24)}${h.text.length > 24 ? '…' : ''}`, h.text, true);
     current.at = h.at;
@@ -603,6 +651,8 @@ function syncAnalyzeBtn() { $('analyzeBtn').disabled = !($('consent').checked &&
   $('savePresetBtn').addEventListener('click', () => { const p = savePreset('직접'); msg('genMsg', `'${p.name}'(으)로 저장했어요. 이름은 아래 목록에서 바꿀 수 있어요.`); });
   $('genBtn').addEventListener('click', generate);
   $('playBtn').addEventListener('click', () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
+  audio.addEventListener('playing', () => diag(`재생 시작: 음소거 ${audio.muted ? '켜짐' : '꺼짐'} · 볼륨 ${Math.round(audio.volume * 100)}% · 길이 ${audio.duration.toFixed(1)}초`));
+  audio.addEventListener('error', () => diag('재생 오류: ' + (audio.error ? audio.error.code + ' ' + (audio.error.message || '') : '알 수 없음')));
   audio.addEventListener('play', () => { $('playBtn').textContent = '❚❚'; $('playBtn').setAttribute('aria-label', '일시정지'); tick(); });
   audio.addEventListener('pause', () => { $('playBtn').textContent = '▶'; $('playBtn').setAttribute('aria-label', '재생'); drawWave(); });
   audio.addEventListener('ended', drawWave);
