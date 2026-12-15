@@ -1,6 +1,7 @@
 import { normalizeKorean, splitSentences } from './knorm.js';
 import * as dsp from './dsp.js';
 import { analyzeVoice, matchVoice } from './analyze.js';
+import { renderVoice, audioStats, fmtStats } from './pipeline.js?v=20261215e';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -42,7 +43,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('kvs.' + k, JSON.stringify(v)); } catch {} },
 };
 let presets = store.get('presets', []);
-const S = Object.assign({ text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8 }, store.get('settings', {}));
+const S = Object.assign({ text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8, natural: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', S);
 
 // IndexedDB (기록)
@@ -258,9 +259,14 @@ function ensureEngine() {
 
 // ── 목소리 고르기 ──
 function currentVoice() {
+  if (S.voice.startsWith('s:')) {
+    const x = SAMPLES.find((q) => q.id === S.voice.slice(2));
+    if (x) return { name: x.name, weights: x.weights, seed: x.seed };
+    if (S.sampleCopy && S.sampleCopy.id === S.voice.slice(2)) return { name: S.sampleCopy.name, weights: S.sampleCopy.weights, seed: S.sampleCopy.seed };
+  }
   if (S.voice.startsWith('c:')) {
     const p = presets.find((x) => x.id === S.voice.slice(2));
-    if (p) return { name: p.name, weights: p.weights };
+    if (p) return { name: p.name, weights: p.weights, seed: p.seed };
   }
   const i = +S.voice.slice(1) || 0;
   return { name: BASE[i].name, weights: oneHot(i) };
@@ -273,6 +279,13 @@ function renderVoices() {
   $('voices').innerHTML = items.length
     ? items.map((v) => `<label class="chip"><input type="radio" name="voice" value="${esc(v.key)}" ${v.key === S.voice ? 'checked' : ''}><b>${esc(v.name)}</b><span>${esc(v.desc)}</span></label>`).join('')
     : '<p class="empty">아직 저장한 목소리가 없어요. 아래에서 샘플을 분석하거나, 지금 설정을 저장해 보세요.</p>';
+  renderCurVoice();
+}
+function renderCurVoice() {
+  const el = $('curVoice'); if (!el) return;
+  const v = currentVoice(), st = STYLES.find((x) => x.id === S.style);
+  el.textContent = '지금 목소리: ' + (S.voice.startsWith('s:') ? '샘플 · ' : '') + (st ? st.name + ' · ' : '') + v.name;
+  document.querySelectorAll('#sampleGrid .smp').forEach((b) => b.setAttribute('aria-pressed', String('s:' + b.dataset.id === S.voice)));
 }
 function renderStyles() {
   $('styles').innerHTML = STYLES.map((t) => `<button type="button" data-style="${t.id}" aria-pressed="${S.style === t.id}">${esc(t.name)}</button>`).join('');
@@ -282,6 +295,7 @@ function applyStyle(id) {
   if (!t) return;
   if (S.group === 'c') S.group = 'f';
   S.voice = 'b' + (S.group === 'm' ? t.m : t.f);
+  stopSample();
   Object.assign(S, { speed: t.speed, pitch: t.pitch, tone: t.tone, pause: t.pause, style: t.id });
   saveSettings(); renderVoices(); renderSliders(); renderStyles();
 }
@@ -291,6 +305,7 @@ function renderSliders() {
   $('speedV').textContent = (+S.speed).toFixed(2) + '배';
   $('pitchV').textContent = (S.pitch > 0 ? '+' : '') + S.pitch + ' 반음';
   $('toneV').textContent = S.tone == 0 ? '기본' : (S.tone > 0 ? '또렷 +' : '따뜻 ') + Math.abs(S.tone);
+  if ($('natural')) $('natural').checked = S.natural !== false;
 }
 function pickVoice(key) {
   S.voice = key;
@@ -299,7 +314,8 @@ function pickVoice(key) {
     if (p) Object.assign(S, { speed: p.speed, pitch: p.pitch, tone: p.tone, pause: p.pause ?? 1 });
   }
   S.style = '';
-  saveSettings(); renderSliders(); renderStyles();
+  stopSample();
+  saveSettings(); renderSliders(); renderStyles(); renderCurVoice();
 }
 
 // ── 글 ──
@@ -313,51 +329,14 @@ function renderText() {
 
 // ── 합성 ──
 let busy = false, stopFlag = false;
-async function render(text, { weights, speed, pitch, tone, steps, pause = 1 }, onProg) {
+async function render(text, opts, onProg) {
   await ensureEngine();
-  const p = 2 ** (pitch / 12);
-  const parts = splitSentences(normalizeKorean(text));
-  if (!parts.length) throw new Error('읽을 글이 없어요.');
-  const out = [];
-  const seed = (Math.random() * 1e9) | 0;
-  for (let i = 0; i < parts.length; i++) {
-    if (stopFlag) throw new Error('멈췄어요.');
-    onProg && onProg(i, parts.length);
-    const args = { text: parts[i].text, weights, speed: (1.05 * speed) / p, steps, seed: seed + i };
-    let w = await call('synth', args);
-    let st = audioStats(w);
-    if (st.bad > 0 || st.peak < 0.005) {
-      // 계산 결과가 비었으면 다른 시작값·단계로 한 번 더
-      diag(`문장 ${i + 1} 소리가 비어서 다시 만들어요 (${fmtStats(st)})`);
-      w = await call('synth', { ...args, seed: args.seed + 7919, steps: Math.max(8, steps) });
-      st = audioStats(w);
-    }
-    if (st.bad > 0 || st.peak < 0.005) {
-      throw new Error(`문장 ${i + 1}의 소리가 비어 있어요. 이 기기·브라우저에서 AI 계산이 제대로 안 되는 것 같아요 (${fmtStats(st)})`);
-    }
-    out.push(w);
-    if (parts[i].pause) out.push(dsp.silence(SR, (parts[i].pause * pause * p) / speed));
-  }
-  onProg && onProg(parts.length, parts.length);
-  let y = dsp.concat(out);
-  y = dsp.resample(y, p);
-  y = dsp.applyTone(y, SR, tone);
-  return dsp.finish(y, SR);
+  return renderVoice((args) => call('synth', args), SR, text, { natural: S.natural !== false, ...opts },
+    { progress: onProg, stopped: () => stopFlag, log: diag });
 }
 
 const yieldUI = () => new Promise((r) => setTimeout(r, 0));
 
-// 소리 크기 재기: 최고값·평균(RMS)·잘못된 값(NaN) 개수
-function audioStats(x) {
-  let peak = 0, sum = 0, bad = 0;
-  for (let i = 0; i < x.length; i++) {
-    const v = x[i];
-    if (!Number.isFinite(v)) { bad++; continue; }
-    const a = Math.abs(v); if (a > peak) peak = a; sum += v * v;
-  }
-  return { peak, rms: x.length ? Math.sqrt(sum / x.length) : 0, bad };
-}
-const fmtStats = (st) => `최고 ${st.peak.toFixed(3)} · 평균(RMS) ${st.rms.toFixed(3)} · 잘못된 값 ${st.bad}개`;
 // mp3를 다시 풀어서 소리가 들어 있는지 재기
 async function mp3Stats(blob) {
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -388,7 +367,7 @@ async function generate() {
   try {
     msg('genMsg', engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
     const t0 = performance.now();
-    const y = await render(text, { weights: v.weights, speed: +S.speed, pitch: +S.pitch, tone: +S.tone, pause: +S.pause, steps: +S.steps }, (i, n) => {
+    const y = await render(text, { weights: v.weights, seed: v.seed, speed: +S.speed, pitch: +S.pitch, tone: +S.tone, pause: +S.pause, steps: +S.steps }, (i, n) => {
       setBar(i / n); msg('genMsg', `문장 ${Math.min(i + 1, n)} / ${n} 만드는 중…`);
     });
     const st = audioStats(y);
@@ -424,7 +403,7 @@ async function generate() {
 const audio = $('audio');
 let peaks = [], url = null;
 function loadPlayer(samples, mp3, name, text, autoplay, rate) {
-  stopAlt();
+  stopAlt(); stopSample();
   current = { samples, mp3, name, text, rate: rate || SR };
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(mp3 || new Blob([dsp.wavBytes(samples, SR)], { type: 'audio/wav' }));
@@ -659,8 +638,10 @@ async function hear() {
 function savePreset(from) {
   const st = STYLES.find((x) => x.id === S.style);
   const name = (from === '분석' ? $('presetName').value : '').trim() || (st && from !== '분석' ? `내 ${st.name}` : `내 목소리 ${presets.length + 1}`);
-  const base = from === '분석' ? { ...analysis, pause: 1 } : { weights: currentVoice().weights, pitch: +S.pitch, speed: +S.speed, tone: +S.tone, pause: +S.pause };
+  const cv = currentVoice();
+  const base = from === '분석' ? { ...analysis, pause: 1 } : { weights: cv.weights, seed: cv.seed, pitch: +S.pitch, speed: +S.speed, tone: +S.tone, pause: +S.pause };
   const p = { id: String(Date.now()), name, from, weights: base.weights, pitch: base.pitch, speed: base.speed, tone: base.tone, pause: base.pause, created: Date.now() };
+  if (base.seed != null) p.seed = base.seed;
   if (from === '분석') p.analysis = { f0: Math.round(analysis.a.f0), rate: +analysis.a.rate.toFixed(2), tilt: +analysis.a.tilt.toFixed(1) };
   presets.unshift(p);
   store.set('presets', presets);
@@ -697,13 +678,66 @@ function onPreset(e) {
   }
 }
 
+// ── 목소리 샘플: 미리 만들어 둔 mp3 를 바로 듣고, 누르면 그 설정이 조절 화면에 들어감 ──
+let SAMPLES = [], sampleMade = '', sampleFilter = 'all';
+const smpAudio = new Audio();
+smpAudio.preload = 'auto';
+let smpPlaying = '';
+const sampleUrl = (id) => `samples/${id}.mp3?v=${sampleMade}`;
+async function loadSamples() {
+  try {
+    const r = await fetch('samples/index.json?v=20261215e', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    SAMPLES = j.samples || []; sampleMade = j.made || '';
+    diag(`목소리 샘플 ${SAMPLES.length}개 불러옴`);
+  } catch (e) {
+    diag('목소리 샘플 목록을 못 불러옴: ' + (e.message || e));
+    if ($('sampleMsg')) msg('sampleMsg', '샘플 목록을 불러오지 못했어요. 새로고침(Ctrl+F5) 해 주세요.', true);
+  }
+  renderSamples(); renderCurVoice();
+}
+function renderSamples() {
+  const g = $('sampleGrid'); if (!g) return;
+  document.querySelectorAll('#sampleFilter button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sg === sampleFilter)));
+  const list = SAMPLES.filter((x) => sampleFilter === 'all' || x.g === sampleFilter);
+  g.innerHTML = list.map((x) => `<button type="button" class="smp" data-id="${esc(x.id)}" aria-pressed="${'s:' + x.id === S.voice}">`
+    + `<span class="smp-ic" aria-hidden="true">${smpPlaying === x.id ? '❚❚' : '▶'}</span>`
+    + `<span class="smp-tx"><b>${esc(x.style)}</b><span>${esc(x.g === 'f' ? '여성' : '남성')} · ${esc(x.age)} · ${x.f0}Hz</span></span></button>`).join('');
+}
+function stopSample() {
+  if (!smpPlaying) return;
+  smpAudio.pause(); smpPlaying = ''; renderSamples();
+}
+function applySample(x) {
+  stopAlt(); audio.pause();
+  S.voice = 's:' + x.id; S.style = '';
+  S.sampleCopy = { id: x.id, name: x.name, weights: x.weights, seed: x.seed };
+  Object.assign(S, { speed: x.speed, pitch: x.pitch, tone: x.tone, pause: x.pause, steps: x.steps, natural: true });
+  saveSettings(); renderVoices(); renderSliders(); renderStyles(); renderCurVoice();
+}
+function onSample(e) {
+  const b = e.target.closest('button.smp'); if (!b) return;
+  const x = SAMPLES.find((q) => q.id === b.dataset.id); if (!x) return;
+  if (smpPlaying === x.id) { stopSample(); return; }
+  applySample(x);
+  smpPlaying = x.id;
+  smpAudio.src = sampleUrl(x.id); smpAudio.muted = false; smpAudio.volume = 1;
+  smpAudio.play().then(() => diag(`샘플 재생: ${x.name} (${x.sec}초)`)).catch((err) => {
+    diag('샘플 재생 실패: ' + (err && err.message || err)); smpPlaying = ''; renderSamples();
+  });
+  renderSamples();
+  msg('sampleMsg', `'${x.name}' 목소리로 맞췄어요. 아래 조절바로 다듬은 뒤 "음성 만들기"를 누르면 이 목소리로 읽어요.`);
+}
+smpAudio.addEventListener('ended', () => { smpPlaying = ''; renderSamples(); });
+
 // ── 공통 ──
 function msg(id, t, err) { const el = $(id); if (!el) return; el.textContent = t; el.className = 'msg' + (err ? ' err' : ''); }
 function setBar(f) { $('bar').style.width = (f * 100).toFixed(1) + '%'; }
 function syncAnalyzeBtn() { $('analyzeBtn').disabled = !($('consent').checked && $('sample').files.length); }
 
 // 브라우저에 예전 화면(index.html)이 남아 있고 새 app.js 만 받아진 경우: 새 화면으로 한 번 다시 불러옴
-const STALE = !$('beepBtn') || !$('altBtn') || !$('sndMsg');
+const STALE = !$('beepBtn') || !$('altBtn') || !$('sndMsg') || !$('sampleGrid');
 if (STALE) {
   const k = 'kvoice-reload', last = +(sessionStorage.getItem(k) || 0);
   if (Date.now() - last > 60000) { sessionStorage.setItem(k, String(Date.now())); location.replace(location.pathname + '?r=' + Date.now()); }
@@ -728,14 +762,19 @@ if (STALE) {
   $('styles').addEventListener('click', (e) => { const b = e.target.closest('button[data-style]'); if (b) applyStyle(b.dataset.style); });
   $('steps').addEventListener('change', () => { S.steps = +$('steps').value; saveSettings(); });
   $('resetBtn').addEventListener('click', () => {
-    const p = S.voice.startsWith('c:') && presets.find((x) => x.id === S.voice.slice(2));
+    const p = (S.voice.startsWith('c:') && presets.find((x) => x.id === S.voice.slice(2))) || (S.voice.startsWith('s:') && SAMPLES.find((x) => x.id === S.voice.slice(2)));
     const t = STYLES.find((x) => x.id === S.style);
     Object.assign(S, p ? { speed: p.speed, pitch: p.pitch, tone: p.tone, pause: p.pause ?? 1 } : t ? { speed: t.speed, pitch: t.pitch, tone: t.tone, pause: t.pause } : { speed: 1, pitch: 0, tone: 0, pause: 1 });
     saveSettings(); renderSliders();
   });
   $('savePresetBtn').addEventListener('click', () => { const p = savePreset('직접'); msg('genMsg', `'${p.name}'(으)로 저장했어요. 이름은 아래 목록에서 바꿀 수 있어요.`); });
   $('genBtn').addEventListener('click', generate);
-  $('playBtn').addEventListener('click', () => { stopAlt(); if (audio.paused) audio.play().catch((e) => diag('재생 실패: ' + (e && e.message || e))); else audio.pause(); });
+  $('sampleGrid')?.addEventListener('click', onSample);
+  $('sampleGrid')?.addEventListener('pointerover', (e) => { const b = e.target.closest('button.smp'); if (b && !b.dataset.pf) { b.dataset.pf = '1'; fetch(sampleUrl(b.dataset.id)).catch(() => {}); } });
+  $('sampleFilter')?.addEventListener('click', (e) => { const b = e.target.closest('button[data-sg]'); if (b) { sampleFilter = b.dataset.sg; renderSamples(); } });
+  $('natural')?.addEventListener('change', () => { S.natural = $('natural').checked; saveSettings(); });
+  loadSamples();
+  $('playBtn').addEventListener('click', () => { stopAlt(); stopSample(); if (audio.paused) audio.play().catch((e) => diag('재생 실패: ' + (e && e.message || e))); else audio.pause(); });
   $('beepBtn')?.addEventListener('click', beepTest);
   $('altBtn')?.addEventListener('click', altPlay);
   { const b = navigator.userAgentData && navigator.userAgentData.brands; diag('브라우저: ' + (b ? b.filter((x) => !/Not/.test(x.brand)).map((x) => x.brand + ' ' + x.version).join(', ') : navigator.userAgent.slice(0, 120))); }

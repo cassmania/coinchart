@@ -83,6 +83,18 @@ ul.list .acts{display:flex;gap:6px}ul.list .acts button{padding:0 12px}
 #diagLog{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:220px;overflow:auto;margin:8px 0}
 .boot{display:none;background:var(--warn);color:#fff;padding:12px 18px;font-size:15px}.boot.on{display:block}
 .note{font-size:13px;color:var(--mute);margin-top:10px}
+.samples{margin-top:22px}
+.sfil{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sfil button{border:0;border-radius:0;background:transparent;min-height:40px}.sfil button[aria-pressed=true]{background:var(--teal);color:var(--teal-ink);font-weight:700}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin-top:12px}
+.smp{display:flex;gap:10px;align-items:center;text-align:left;padding:8px 12px;min-height:58px;border-radius:12px}
+.smp .smp-ic{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--wash);color:var(--teal);font-size:13px}
+.smp .smp-tx b{display:block;font-weight:700;line-height:1.3}.smp .smp-tx span{font-size:13px;color:var(--mute)}
+.smp[aria-pressed=true]{border-color:var(--teal);box-shadow:inset 0 0 0 2px var(--teal);background:var(--wash)}
+.smp[aria-pressed=true] .smp-ic{background:var(--teal);color:var(--teal-ink)}
+@media(max-width:600px){.sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.smp{padding:8px}.smp .smp-ic{width:28px;height:28px}}
+.cur{margin:10px 0 0;font-size:14px;font-weight:500;color:var(--teal)}
+.nat{margin-top:14px}
 footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -96,6 +108,13 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 </div></header>
 
 <main class="wrap">
+  <section class="card samples" id="sampleCard" aria-labelledby="h-samples">
+    <div class="row between"><h2 id="h-samples">목소리 샘플 듣고 고르기</h2>
+      <div class="sfil" id="sampleFilter" role="group" aria-label="샘플 거르기"><button type="button" data-sg="all" aria-pressed="true">전체</button><button type="button" data-sg="f" aria-pressed="false">여성</button><button type="button" data-sg="m" aria-pressed="false">남성</button></div></div>
+    <p class="small" style="margin:6px 0 0">누르면 바로 들려요. 마음에 드는 샘플을 누르면 그 목소리·속도·높낮이·음색이 아래 조절 화면에 그대로 들어가고, 거기서 다듬으면 돼요. 나이는 들리는 느낌을 적은 거예요.</p>
+    <div class="sgrid" id="sampleGrid" role="group" aria-label="목소리 샘플"><p class="empty">샘플을 불러오는 중…</p></div>
+    <div class="msg" id="sampleMsg" role="status"></div>
+  </section>
   <div class="grid">
     <section class="card" id="textCard" aria-labelledby="h-text">
       <div class="row between"><h2 id="h-text">읽을 글</h2><span class="small" id="count">0자</span></div>
@@ -114,6 +133,7 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
         <button type="button" data-g="c" aria-pressed="false">내 목소리</button>
       </div>
       <div class="voices" id="voices" role="radiogroup" aria-label="목소리 고르기"></div>
+      <p class="cur" id="curVoice" aria-live="polite"></p>
 
       <div class="slider"><div class="row"><label for="speed">속도</label><output id="speedV"></output></div>
         <input type="range" id="speed" min="0.7" max="1.6" step="0.05" value="1"><div class="ends"><span>느리게</span><span>빠르게</span></div></div>
@@ -124,7 +144,8 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
       <div class="slider"><div class="row"><label for="pause">문장 사이 쉼</label><output id="pauseV"></output></div>
         <input type="range" id="pause" min="0.4" max="2" step="0.1" value="1"><div class="ends"><span>짧게</span><span>길게</span></div></div>
       <div class="slider"><label for="steps">품질</label>
-        <select id="steps"><option value="5">빠르게 (5단계)</option><option value="8" selected>보통 (8단계)</option><option value="12">고음질 (12단계, 느림)</option></select></div>
+        <select id="steps"><option value="5">빠르게 (5단계)</option><option value="8" selected>보통 (8단계)</option><option value="10">자연스럽게 (10단계, 샘플과 같음)</option><option value="12">고음질 (12단계, 느림)</option></select></div>
+      <label class="consent nat"><input type="checkbox" id="natural" checked><span><b>자연스럽게 다듬기</b> · 문장마다 빠르기·쉼을 사람처럼 조금씩 다르게 하고, 문장 사이 크기를 맞추고, 기계음 같은 쇳소리를 줄이고, 아주 약한 방 울림을 더해요.</span></label></div>
       <div class="row" style="margin-top:12px"><button type="button" id="resetBtn">기본값으로</button><button type="button" id="savePresetBtn">지금 설정을 내 목소리로 저장</button></div>
 
       <button type="button" class="pri go" id="genBtn">음성 만들기</button>
@@ -234,6 +255,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js?v=20261215d"></script>
+<script type="module" src="app.js?v=20261215e"></script>
 </body>
 </html>
