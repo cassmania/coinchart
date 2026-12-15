@@ -423,8 +423,9 @@ async function generate() {
 // ── 재생기 ──
 const audio = $('audio');
 let peaks = [], url = null;
-function loadPlayer(samples, mp3, name, text, autoplay) {
-  current = { samples, mp3, name, text };
+function loadPlayer(samples, mp3, name, text, autoplay, rate) {
+  stopAlt();
+  current = { samples, mp3, name, text, rate: rate || SR };
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(mp3 || new Blob([dsp.wavBytes(samples, SR)], { type: 'audio/wav' }));
   audio.muted = false; audio.volume = 1;
@@ -460,6 +461,72 @@ function drawWave() {
     g.fillRect(i * bw + bw * 0.15, (H - h) / 2, Math.max(1, bw * 0.7), h);
   }
   $('time').textContent = `${fmt(audio.currentTime || 0)} / ${fmt(audio.duration || (current ? current.samples.length / SR : 0))}`;
+}
+// ── 소리 점검: 스피커 확인용 삐 소리, 다른 방식(Web Audio)으로 듣기 ──
+let altCtx = null, altSrc = null, altTimer = 0;
+function beepSamples(rate) {
+  const sec = 1.5, n = Math.round(rate * sec), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, k = Math.floor(t / 0.5), u = t - k * 0.5;
+    if (u > 0.3) continue; // 0.3초 소리, 0.2초 쉼 × 3번
+    const env = Math.min(1, u / 0.02, (0.3 - u) / 0.02);
+    x[i] = 0.6 * env * Math.sin(2 * Math.PI * 660 * t);
+  }
+  return x;
+}
+function beepTest() {
+  stopAlt();
+  audio.pause();
+  const rate = 44100, x = beepSamples(rate);
+  const a = new Audio(URL.createObjectURL(new Blob([dsp.wavBytes(x, rate)], { type: 'audio/wav' })));
+  a.volume = 1;
+  a.addEventListener('playing', () => diag(`삐 소리 재생 시작 (${fmtStats(audioStats(x))})`));
+  a.addEventListener('ended', () => { URL.revokeObjectURL(a.src); msg('sndMsg', '삐 소리가 세 번 났나요? 안 들렸다면 컴퓨터 쪽에서 소리가 막혀 있는 거예요. 아래 확인할 곳을 봐 주세요.'); });
+  a.play().then(() => msg('sndMsg', '삐 소리를 세 번 내고 있어요…')).catch((e) => {
+    diag('삐 소리 재생 실패: ' + (e && e.message || e));
+    msg('sndMsg', '브라우저가 소리 재생을 막았어요. 페이지를 한 번 클릭한 뒤 다시 눌러 주세요.', true);
+  });
+}
+function stopAlt() {
+  clearInterval(altTimer); altTimer = 0;
+  if (altSrc) { try { altSrc.onended = null; altSrc.stop(); } catch {} altSrc = null; }
+  const b = $('altBtn'); if (b) b.textContent = '다른 방식으로 듣기';
+}
+async function altPlay() {
+  if (altSrc) { stopAlt(); msg('sndMsg', '멈췄어요.'); return; }
+  if (!current || !current.samples || !current.samples.length) { msg('sndMsg', '먼저 "음성 만들기"로 음성을 만들거나 최근 기록에서 재생을 눌러 주세요.', true); return; }
+  audio.pause();
+  try {
+    if (!altCtx || altCtx.state === 'closed') altCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await altCtx.resume();
+    const rate = current.rate || SR, x = current.samples;
+    const buf = altCtx.createBuffer(1, x.length, rate);
+    buf.copyToChannel(x instanceof Float32Array ? x : Float32Array.from(x), 0);
+    const src = altCtx.createBufferSource(), an = altCtx.createAnalyser();
+    an.fftSize = 2048;
+    src.buffer = buf; src.connect(an); an.connect(altCtx.destination);
+    const td = new Float32Array(an.fftSize);
+    let top = 0;
+    altTimer = setInterval(() => {
+      an.getFloatTimeDomainData(td);
+      let s2 = 0; for (const v of td) s2 += v * v;
+      top = Math.max(top, Math.sqrt(s2 / td.length));
+    }, 100);
+    src.onended = () => {
+      diag(`다른 방식 재생 끝: 스피커로 보낸 소리 최고 RMS ${top.toFixed(3)} · ${altCtx.sampleRate}Hz · 상태 ${altCtx.state}`);
+      stopAlt();
+      msg('sndMsg', top > 0.01 ? '이 방식으로는 소리가 났나요? 들렸다면 앞으로도 이 버튼으로 들으시면 돼요.' : '스피커로 보낸 소리가 비어 있었어요. 진단 기록을 복사해서 보내 주세요.', top <= 0.01);
+    };
+    src.start();
+    altSrc = src;
+    $('altBtn').textContent = '멈추기';
+    diag(`다른 방식 재생 시작: ${altCtx.sampleRate}Hz · 상태 ${altCtx.state} · 길이 ${(x.length / rate).toFixed(1)}초`);
+    msg('sndMsg', '다른 방식(Web Audio)으로 재생하고 있어요…');
+  } catch (e) {
+    stopAlt();
+    diag('다른 방식 재생 실패: ' + (e && e.message || e));
+    msg('sndMsg', '이 브라우저에서는 다른 방식 재생을 할 수 없어요.', true);
+  }
 }
 const fmt = (s) => { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
 
@@ -514,7 +581,7 @@ async function onHist(e) {
     ac.close();
     diag('기록 mp3 소리: ' + fmtStats(audioStats(buf.getChannelData(0))));
     current = null;
-    loadPlayer(buf.getChannelData(0), h.mp3, `${h.voice} · ${h.text.slice(0, 24)}${h.text.length > 24 ? '…' : ''}`, h.text, true);
+    loadPlayer(buf.getChannelData(0), h.mp3, `${h.voice} · ${h.text.slice(0, 24)}${h.text.length > 24 ? '…' : ''}`, h.text, true, buf.sampleRate);
     current.at = h.at;
   } catch { msg('genMsg', '이 기록을 열지 못했어요.', true); }
 }
@@ -661,7 +728,10 @@ function syncAnalyzeBtn() { $('analyzeBtn').disabled = !($('consent').checked &&
   });
   $('savePresetBtn').addEventListener('click', () => { const p = savePreset('직접'); msg('genMsg', `'${p.name}'(으)로 저장했어요. 이름은 아래 목록에서 바꿀 수 있어요.`); });
   $('genBtn').addEventListener('click', generate);
-  $('playBtn').addEventListener('click', () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
+  $('playBtn').addEventListener('click', () => { stopAlt(); if (audio.paused) audio.play().catch((e) => diag('재생 실패: ' + (e && e.message || e))); else audio.pause(); });
+  $('beepBtn').addEventListener('click', beepTest);
+  $('altBtn').addEventListener('click', altPlay);
+  { const b = navigator.userAgentData && navigator.userAgentData.brands; diag('브라우저: ' + (b ? b.filter((x) => !/Not/.test(x.brand)).map((x) => x.brand + ' ' + x.version).join(', ') : navigator.userAgent.slice(0, 120))); }
   audio.addEventListener('playing', () => diag(`재생 시작: 음소거 ${audio.muted ? '켜짐' : '꺼짐'} · 볼륨 ${Math.round(audio.volume * 100)}% · 길이 ${audio.duration.toFixed(1)}초`));
   audio.addEventListener('error', () => diag('재생 오류: ' + (audio.error ? audio.error.code + ' ' + (audio.error.message || '') : '알 수 없음')));
   audio.addEventListener('play', () => { $('playBtn').textContent = '❚❚'; $('playBtn').setAttribute('aria-label', '일시정지'); tick(); });

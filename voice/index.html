@@ -56,6 +56,10 @@ select{min-height:44px;border:1px solid var(--line);border-radius:10px;backgroun
 .player canvas{width:100%;height:76px;display:block;cursor:pointer}
 .player .meta{font-size:14px;opacity:.9;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .dl{background:var(--teal-ink);color:var(--teal);font-weight:700}
+.snd{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-top:1px solid color-mix(in srgb,var(--teal-ink) 25%,transparent);padding-top:12px;font-size:15px}
+.snd button{background:var(--teal-ink);color:var(--teal);min-height:40px;font-weight:600}
+.snd .msg{flex-basis:100%;margin:0;color:inherit}
+.snd .sndhelp{flex-basis:100%}.snd .sndhelp summary{cursor:pointer}.snd ol{margin:8px 0 0;padding-left:20px;line-height:1.6}
 @media(max-width:600px){.player{grid-template-columns:auto minmax(0,1fr)}.player .dlbox{grid-column:1/-1}.dl{width:100%}}
 .lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin:22px auto 40px}
 @media(max-width:900px){.lower{grid-template-columns:minmax(0,1fr)}}
@@ -138,6 +142,19 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
       <div class="meta"><span id="nowText">아직 만든 음성이 없어요</span><span id="time">0:00 / 0:00</span></div></div>
     <div class="dlbox"><button type="button" class="dl" id="dlBtn" disabled>mp3 내려받기</button></div>
     <audio id="audio" preload="auto"></audio>
+    <div class="snd">
+      <span class="sndq">재생 막대는 가는데 소리가 안 들리나요?</span>
+      <button type="button" id="beepBtn">스피커 확인 (삐 소리)</button>
+      <button type="button" id="altBtn">다른 방식으로 듣기</button>
+      <div class="msg" id="sndMsg" role="status"></div>
+      <details class="sndhelp"><summary>확인할 곳</summary><ol>
+        <li>작업 표시줄 오른쪽 아래 스피커 아이콘의 소리 크기와, 소리가 나갈 장치(스피커·이어폰·모니터)를 확인해 주세요.</li>
+        <li>브라우저 탭에 줄 그어진 스피커 표시가 있으면 탭을 오른쪽 클릭해 "사이트 음소거 해제"를 눌러 주세요.</li>
+        <li>주소창 왼쪽 자물쇠(또는 설정) 아이콘 → 사이트 설정 → 소리가 "허용"인지 확인해 주세요.</li>
+        <li>Windows 설정 → 시스템 → 소리 → 볼륨 믹서에서 Chrome·Edge 소리가 꺼져 있지 않은지 확인해 주세요.</li>
+        <li>"mp3 내려받기"로 받은 파일을 다른 플레이어로 열어 소리가 나는지도 확인해 주세요.</li>
+      </ol></details>
+    </div>
   </section>
 
   <div class="lower">
@@ -217,6 +234,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js?v=20261215b"></script>
+<script type="module" src="app.js?v=20261215c"></script>
 </body>
 </html>
