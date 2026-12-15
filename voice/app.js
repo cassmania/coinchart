@@ -301,7 +301,7 @@ function applyStyle(id) {
 }
 function renderSliders() {
   $('speed').value = S.speed; $('pitch').value = S.pitch; $('tone').value = S.tone; $('pause').value = S.pause; $('steps').value = String(S.steps);
-  $('pauseV').textContent = (+S.pause).toFixed(1) + '배';
+  $('pauseV').textContent = (+(+S.pause).toFixed(2)) + '배';
   $('speedV').textContent = (+S.speed).toFixed(2) + '배';
   $('pitchV').textContent = (S.pitch > 0 ? '+' : '') + S.pitch + ' 반음';
   $('toneV').textContent = S.tone == 0 ? '기본' : (S.tone > 0 ? '또렷 +' : '따뜻 ') + Math.abs(S.tone);

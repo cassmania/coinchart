@@ -136,13 +136,13 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
       <p class="cur" id="curVoice" aria-live="polite"></p>
 
       <div class="slider"><div class="row"><label for="speed">속도</label><output id="speedV"></output></div>
-        <input type="range" id="speed" min="0.7" max="1.6" step="0.05" value="1"><div class="ends"><span>느리게</span><span>빠르게</span></div></div>
+        <input type="range" id="speed" min="0.7" max="1.6" step="0.01" value="1"><div class="ends"><span>느리게</span><span>빠르게</span></div></div>
       <div class="slider"><div class="row"><label for="pitch">높낮이</label><output id="pitchV"></output></div>
         <input type="range" id="pitch" min="-8" max="8" step="0.5" value="0"><div class="ends"><span>낮게</span><span>높게</span></div></div>
       <div class="slider"><div class="row"><label for="tone">음색</label><output id="toneV"></output></div>
         <input type="range" id="tone" min="-6" max="6" step="0.5" value="0"><div class="ends"><span>따뜻하게</span><span>또렷하게</span></div></div>
       <div class="slider"><div class="row"><label for="pause">문장 사이 쉼</label><output id="pauseV"></output></div>
-        <input type="range" id="pause" min="0.4" max="2" step="0.1" value="1"><div class="ends"><span>짧게</span><span>길게</span></div></div>
+        <input type="range" id="pause" min="0.4" max="2" step="0.05" value="1"><div class="ends"><span>짧게</span><span>길게</span></div></div>
       <div class="slider"><label for="steps">품질</label>
         <select id="steps"><option value="5">빠르게 (5단계)</option><option value="8" selected>보통 (8단계)</option><option value="10">자연스럽게 (10단계, 샘플과 같음)</option><option value="12">고음질 (12단계, 느림)</option></select></div>
       <label class="consent nat"><input type="checkbox" id="natural" checked><span><b>자연스럽게 다듬기</b> · 문장마다 빠르기·쉼을 사람처럼 조금씩 다르게 하고, 문장 사이 크기를 맞추고, 기계음 같은 쇳소리를 줄이고, 아주 약한 방 울림을 더해요.</span></label></div>
@@ -255,6 +255,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js?v=20261215e"></script>
+<script type="module" src="app.js?v=20261215f"></script>
 </body>
 </html>
