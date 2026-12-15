@@ -698,13 +698,20 @@ function onPreset(e) {
 }
 
 // ── 공통 ──
-function msg(id, t, err) { const el = $(id); el.textContent = t; el.className = 'msg' + (err ? ' err' : ''); }
+function msg(id, t, err) { const el = $(id); if (!el) return; el.textContent = t; el.className = 'msg' + (err ? ' err' : ''); }
 function setBar(f) { $('bar').style.width = (f * 100).toFixed(1) + '%'; }
 function syncAnalyzeBtn() { $('analyzeBtn').disabled = !($('consent').checked && $('sample').files.length); }
 
+// 브라우저에 예전 화면(index.html)이 남아 있고 새 app.js 만 받아진 경우: 새 화면으로 한 번 다시 불러옴
+const STALE = !$('beepBtn') || !$('altBtn') || !$('sndMsg');
+if (STALE) {
+  const k = 'kvoice-reload', last = +(sessionStorage.getItem(k) || 0);
+  if (Date.now() - last > 60000) { sessionStorage.setItem(k, String(Date.now())); location.replace(location.pathname + '?r=' + Date.now()); }
+}
 {
   window.__norm = normalizeKorean;
   window.__appStarted = true;
+  if (STALE) diag('예전 화면이 남아 있어서 새로 불러오려 했어요. 계속 이러면 Ctrl+F5를 눌러 주세요.');
   diag('화면 준비 완료' + (window.claude ? ' (Claude 페이지)' : ''));
   $('text').value = S.text;
   renderText(); renderStyles(); renderVoices(); renderSliders(); renderPresets(); renderHist();
@@ -729,8 +736,8 @@ function syncAnalyzeBtn() { $('analyzeBtn').disabled = !($('consent').checked &&
   $('savePresetBtn').addEventListener('click', () => { const p = savePreset('직접'); msg('genMsg', `'${p.name}'(으)로 저장했어요. 이름은 아래 목록에서 바꿀 수 있어요.`); });
   $('genBtn').addEventListener('click', generate);
   $('playBtn').addEventListener('click', () => { stopAlt(); if (audio.paused) audio.play().catch((e) => diag('재생 실패: ' + (e && e.message || e))); else audio.pause(); });
-  $('beepBtn').addEventListener('click', beepTest);
-  $('altBtn').addEventListener('click', altPlay);
+  $('beepBtn')?.addEventListener('click', beepTest);
+  $('altBtn')?.addEventListener('click', altPlay);
   { const b = navigator.userAgentData && navigator.userAgentData.brands; diag('브라우저: ' + (b ? b.filter((x) => !/Not/.test(x.brand)).map((x) => x.brand + ' ' + x.version).join(', ') : navigator.userAgent.slice(0, 120))); }
   audio.addEventListener('playing', () => diag(`재생 시작: 음소거 ${audio.muted ? '켜짐' : '꺼짐'} · 볼륨 ${Math.round(audio.volume * 100)}% · 길이 ${audio.duration.toFixed(1)}초`));
   audio.addEventListener('error', () => diag('재생 오류: ' + (audio.error ? audio.error.code + ' ' + (audio.error.message || '') : '알 수 없음')));
