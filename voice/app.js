@@ -388,12 +388,64 @@ async function pcCheck() {
   $('pcStatus').textContent = t;
   if (!h || h.state === 'loading') pcTimer = setTimeout(pcCheck, 4000);
 }
+let clones = [];
+async function loadClones() {
+  try { const r = await fetch(PC_URL + '/voices', { cache: 'no-store' }); clones = r.ok ? await r.json() : []; } catch { clones = []; }
+  renderClones();
+}
+function renderClones() {
+  const sel = $('pcVoice');
+  sel.innerHTML = '<optgroup label="목소리 설명으로 만들기">' + PC_VOICES.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('') + '</optgroup>'
+    + (clones.length ? '<optgroup label="복제한 목소리">' + clones.map((c) => `<option value="clone:${esc(c.id)}">${esc(c.name)} (복제)</option>`).join('') + '</optgroup>' : '');
+  if (S.pcVoice.startsWith('clone:') && !clones.some((c) => 'clone:' + c.id === S.pcVoice)) S.pcVoice = PC_VOICES[0].id;
+  sel.value = S.pcVoice;
+  $('pcDesc').closest('.slider').hidden = S.pcVoice.startsWith('clone:');
+  $('clList').innerHTML = clones.map((c) => `<li><div><div class="t">${esc(c.name)}</div><div class="small">${(+c.sec).toFixed(1)}초 녹음 · ${esc(c.ref_text.slice(0, 40))}${c.ref_text.length > 40 ? '…' : ''}</div></div><div class="acts"><button type="button" data-a="use" data-id="${esc(c.id)}">쓰기</button><button type="button" data-a="del" data-id="${esc(c.id)}" aria-label="지우기">✕</button></div></li>`).join('');
+}
+function syncClSave() { $('clSave').disabled = !($('clConsent').checked && $('clFile').files.length && $('clName').value.trim() && $('clText').value.trim()); }
+async function saveClone() {
+  $('clSave').disabled = true;
+  try {
+    msg('clMsg', '녹음을 24kHz로 바꾸는 중…');
+    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    let buf;
+    try { buf = await ac.decodeAudioData(await $('clFile').files[0].arrayBuffer()); } finally { ac.close(); }
+    const sec = Math.min(buf.duration, 30);
+    if (sec < 3) throw new Error('녹음이 3초보다 짧아요');
+    const off = new OfflineAudioContext(1, Math.ceil(sec * 24000), 24000);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+    const x = (await off.startRendering()).getChannelData(0);
+    const st = audioStats(x);
+    if (st.peak < 0.01) throw new Error('녹음에 소리가 거의 없어요');
+    const g = 0.9 / st.peak, y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) y[i] = x[i] * g;
+    const w = dsp.wavBytes(y, 24000);
+    let bin = ''; for (let i = 0; i < w.length; i += 0x8000) bin += String.fromCharCode.apply(null, w.subarray(i, i + 0x8000));
+    msg('clMsg', '서버에 저장하는 중…');
+    const r = await fetch(PC_URL + '/voices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: $('clName').value.trim(), ref_text: $('clText').value.trim(), wav: btoa(bin) }) });
+    if (!r.ok) throw new Error(await r.text());
+    const m = await r.json();
+    S.pcVoice = 'clone:' + m.id; saveSettings();
+    $('clFile').value = ''; $('clName').value = ''; $('clText').value = ''; $('clConsent').checked = false;
+    await loadClones();
+    msg('clMsg', `저장했어요. 목소리 칸에서 "${m.name} (복제)"가 골라졌어요. 서버를 켠 뒤 처음 읽을 때는 복제 모델을 불러오느라 1~2분 더 걸려요.`);
+  } catch (e) { msg('clMsg', '저장하지 못했어요: ' + (e.message || e), true); }
+  syncClSave();
+}
+async function onClone(e) {
+  const b = e.target.closest('button[data-a]');
+  if (!b) return;
+  if (b.dataset.a === 'use') { S.pcVoice = 'clone:' + b.dataset.id; saveSettings(); renderClones(); return; }
+  if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '정말?'; setTimeout(() => { b.dataset.confirm = ''; b.textContent = '✕'; }, 3000); return; }
+  await fetch(PC_URL + '/voices/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }).catch(() => {});
+  await loadClones();
+}
 function pcDescNow() {
   const v = PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0];
   return (S.pcDesc || v.d).trim();
 }
 async function pcSynth(text) {
-  const r = await fetch(PC_URL + '/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, instruction: pcDescNow() + AI_FREE, language: 'ko' }) });
+  const r = await fetch(PC_URL + '/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(S.pcVoice.startsWith('clone:') ? { text, voice_id: S.pcVoice.slice(6), language: 'ko' } : { text, instruction: pcDescNow() + AI_FREE, language: 'ko' }) });
   if (!r.ok) throw new Error(r.status === 503 ? await r.text() : 'PC 음성 서버 응답 ' + r.status + ': ' + (await r.text()).slice(0, 200));
   const b = new DataView(await r.arrayBuffer());
   const sr = b.getUint32(24, true), n = (b.byteLength - 44) >> 1, y = new Float32Array(n);
@@ -438,7 +490,7 @@ async function generate() {
   if (st) v.name = `${st.name} · ${v.name}`;
   try {
     const pc = S.engine === 'pc';
-    if (pc) v.name = (PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0]).name + ' · PC';
+    if (pc) v.name = (S.pcVoice.startsWith('clone:') ? ((clones.find((c) => 'clone:' + c.id === S.pcVoice) || {}).name || '복제') + ' (복제)' : (PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0]).name) + ' · PC';
     msg('genMsg', pc ? 'PC 음성 서버에서 만드는 중…' : engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
     const t0 = performance.now();
     const prog = (i, n) => { setBar(i / n); msg('genMsg', `${pc ? '덩어리' : '문장'} ${Math.min(i + 1, n)} / ${n} 만드는 중…`); };
@@ -845,15 +897,19 @@ if (STALE) {
     saveSettings(); renderVoices();
   }));
   $('voices').addEventListener('change', (e) => { if (e.target.name === 'voice') pickVoice(e.target.value); });
-  $('pcVoice').innerHTML = PC_VOICES.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
   const renderEngine = () => {
     document.querySelectorAll('.seg button[data-e]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.e === S.engine)));
     $('pcBox').hidden = S.engine !== 'pc'; $('webOnly').hidden = S.engine === 'pc';
-    $('pcVoice').value = S.pcVoice; $('pcDesc').value = pcDescNow();
+    $('pcDesc').value = pcDescNow();
+    renderClones();
     pcCheck();
+    if (S.engine === 'pc') loadClones();
   };
   document.querySelectorAll('.seg button[data-e]').forEach((b) => b.addEventListener('click', () => { S.engine = b.dataset.e; saveSettings(); renderEngine(); }));
   $('pcVoice').addEventListener('change', () => { S.pcVoice = $('pcVoice').value; S.pcDesc = ''; saveSettings(); renderEngine(); });
+  ['clConsent', 'clFile', 'clName', 'clText'].forEach((k) => { $(k).addEventListener('input', syncClSave); $(k).addEventListener('change', syncClSave); });
+  $('clSave').addEventListener('click', saveClone);
+  $('clList').addEventListener('click', onClone);
   $('pcDesc').addEventListener('input', () => { S.pcDesc = $('pcDesc').value; saveSettings(); });
   renderEngine();
   for (const k of ['speed', 'pitch', 'tone', 'pause']) $(k).addEventListener('input', () => { S[k] = +$(k).value; S.style = ''; saveSettings(); renderSliders(); renderStyles(); });
