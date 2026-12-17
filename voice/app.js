@@ -402,7 +402,22 @@ function renderClones() {
   $('pcDesc').closest('.slider').hidden = S.pcVoice.startsWith('clone:');
   $('clList').innerHTML = clones.map((c) => `<li><div><div class="t">${esc(c.name)}</div><div class="small">${(+c.sec).toFixed(1)}초 녹음 · ${esc(c.ref_text.slice(0, 40))}${c.ref_text.length > 40 ? '…' : ''}</div></div><div class="acts"><button type="button" data-a="use" data-id="${esc(c.id)}">쓰기</button><button type="button" data-a="del" data-id="${esc(c.id)}" aria-label="지우기">✕</button></div></li>`).join('');
 }
-function syncClSave() { $('clSave').disabled = !($('clConsent').checked && $('clFile').files.length && $('clName').value.trim() && $('clText').value.trim()); }
+// 복제 저장에 빠진 것 (없으면 빈 배열)
+function clMissing() {
+  const m = [];
+  if (!$('clFile').files.length) m.push('녹음 파일');
+  if (!$('clText').value.trim()) m.push('녹음에서 말한 내용(대본)');
+  if (!$('clName').value.trim()) m.push('이름');
+  if (!$('clConsent').checked) m.push('동의 체크');
+  return m;
+}
+function syncClSave() {
+  const f = $('clFile').files[0];
+  if (f && !$('clName').value.trim()) $('clName').value = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
+  const m = clMissing();
+  $('clSave').disabled = m.length > 0;
+  if (f) msg('clMsg', m.length ? '저장하려면 더 넣어 주세요: ' + m.join(', ') : '준비됐어요. "복제 목소리 저장"이나 "음성 만들기"를 누르면 저장한 뒤 이 목소리로 읽어요.', m.length > 0);
+}
 async function saveClone() {
   $('clSave').disabled = true;
   try {
@@ -480,6 +495,13 @@ async function renderPc(text, onProg) {
 
 async function generate() {
   if (busy) { stopFlag = true; return; }
+  // 복제할 녹음을 넣어 두고 바로 "음성 만들기"를 누른 경우: 먼저 저장하고 그 목소리로 읽음
+  if (S.engine === 'pc' && $('clFile').files.length) {
+    const m = clMissing();
+    if (m.length) { $('cloneBox').open = true; msg('genMsg', '목소리 복제에 넣은 녹음을 쓰려면 더 넣어 주세요: ' + m.join(', '), true); syncClSave(); return; }
+    await saveClone();
+    if ($('clFile').files.length) { msg('genMsg', '복제 목소리를 저장하지 못해서 멈췄어요. 목소리 복제 칸의 안내를 봐 주세요.', true); return; }
+  }
   const text = S.text.trim();
   if (!text) { msg('genMsg', '읽을 글을 넣어 주세요.', true); return; }
   busy = true; stopFlag = false;
@@ -491,7 +513,7 @@ async function generate() {
   try {
     const pc = S.engine === 'pc';
     if (pc) v.name = (S.pcVoice.startsWith('clone:') ? ((clones.find((c) => 'clone:' + c.id === S.pcVoice) || {}).name || '복제') + ' (복제)' : (PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0]).name) + ' · PC';
-    msg('genMsg', pc ? 'PC 음성 서버에서 만드는 중…' : engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
+    msg('genMsg', pc ? `PC 음성 서버에서 "${v.name.replace(' · PC', '')}" 목소리로 만드는 중…` : engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
     const t0 = performance.now();
     const prog = (i, n) => { setBar(i / n); msg('genMsg', `${pc ? '덩어리' : '문장'} ${Math.min(i + 1, n)} / ${n} 만드는 중…`); };
     const { y, sr } = pc ? await renderPc(text, prog)
