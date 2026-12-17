@@ -1,7 +1,7 @@
 import { normalizeKorean, splitSentences } from './knorm.js';
 import * as dsp from './dsp.js';
 import { analyzeVoice, matchVoice } from './analyze.js';
-import { renderVoice, audioStats, fmtStats } from './pipeline.js?v=20261215e';
+import { renderVoice, audioStats, fmtStats, loudness } from './pipeline.js?v=20261215e';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -43,7 +43,20 @@ const store = {
   set(k, v) { try { localStorage.setItem('kvs.' + k, JSON.stringify(v)); } catch {} },
 };
 let presets = store.get('presets', []);
-const S = Object.assign({ text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8, natural: true }, store.get('settings', {}));
+// PC 고품질 엔진: 이 PC에서 도는 Rust 음성 서버(Qwen3-TTS) — 한국어 음성 서버 폴더
+const PC_URL = 'http://127.0.0.1:7861';
+const AI_FREE = ' Speaks Korean like a real person, natural breathing and small hesitations, varied intonation, never robotic.';
+const PC_VOICES = [
+  { id: 'm30-yt', name: '30대 남성 · 편한 유튜버', d: 'A Korean man in his early 30s, casual YouTube creator talking to viewers, friendly and relaxed, conversational pace.' },
+  { id: 'f20-vlog', name: '20대 여성 · 밝은 브이로그', d: 'A Korean woman in her mid 20s, bright and cheerful vlogger, light smile in her voice, lively but not exaggerated.' },
+  { id: 'm-news', name: '남성 · 뉴스 앵커', d: 'A Korean male news anchor in his 40s, clear articulation, calm and trustworthy, steady broadcast pace.' },
+  { id: 'f40-narr', name: '40대 여성 · 차분한 내레이션', d: 'A Korean woman in her 40s, warm and calm narrator, soft low-mid voice, gentle pace.' },
+  { id: 'm-docu', name: '남성 · 다큐 내레이션', d: 'A Korean man in his 50s, deep and resonant documentary narrator, slow and weighty delivery.' },
+  { id: 'f-book', name: '여성 · 오디오북', d: 'A Korean woman in her 30s reading an audiobook, soft, intimate and expressive, unhurried.' },
+  { id: 'm-story', name: '남성 · 능청스러운 썰 풀이', d: 'A Korean man in his late 20s telling a funny story to friends, playful and witty, natural ups and downs, occasional chuckle in the voice.' },
+  { id: 'm-lecture', name: '남성 · 강의·설명', d: 'A Korean man in his 40s explaining concepts to students, confident and kind, clear but conversational.' },
+];
+const S = Object.assign({ engine: 'web', pcVoice: 'm30-yt', pcDesc: '', text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8, natural: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', S);
 
 // IndexedDB (기록)
@@ -272,7 +285,7 @@ function currentVoice() {
   return { name: BASE[i].name, weights: oneHot(i) };
 }
 function renderVoices() {
-  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === S.group)));
+  document.querySelectorAll('.seg button[data-g]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === S.group)));
   let items = [];
   if (S.group === 'c') items = presets.map((p) => ({ key: 'c:' + p.id, name: p.name, desc: p.from === '분석' ? '샘플 분석으로 만든 목소리' : '직접 만든 목소리' }));
   else BASE.forEach((b, i) => { if ((S.group === 'f') === i < 5) items.push({ key: 'b' + i, name: b.name, desc: b.desc }); });
@@ -354,6 +367,60 @@ async function resetEngine() {
 }
 let current = null; // {samples, mp3, name, text}
 
+// ── PC 고품질 엔진 ──
+let pcTimer = 0;
+async function pcHealth() {
+  try { const r = await fetch(PC_URL + '/health', { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+async function pcCheck() {
+  clearTimeout(pcTimer);
+  if (S.engine !== 'pc') return;
+  const h = await pcHealth();
+  const t = !h ? 'PC 음성 서버가 꺼져 있어요. 바탕화면의 "한국어 음성 서버"를 켜 주세요. 브라우저가 "로컬 네트워크 접근"을 물으면 허용해 주세요.'
+    : h.state === 'ready' ? 'PC 음성 서버 준비됨 · Qwen3-TTS 1.7B'
+    : h.state === 'loading' ? 'PC 음성 서버가 모델을 불러오는 중이에요(처음 켤 때 2분쯤)…'
+    : 'PC 음성 서버 오류: ' + (h.error || '알 수 없음');
+  $('pcStatus').textContent = t;
+  if (!h || h.state === 'loading') pcTimer = setTimeout(pcCheck, 4000);
+}
+function pcDescNow() {
+  const v = PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0];
+  return (S.pcDesc || v.d).trim();
+}
+async function pcSynth(text) {
+  const r = await fetch(PC_URL + '/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, instruction: pcDescNow() + AI_FREE, language: 'ko' }) });
+  if (!r.ok) throw new Error(r.status === 503 ? await r.text() : 'PC 음성 서버 응답 ' + r.status + ': ' + (await r.text()).slice(0, 200));
+  const b = new DataView(await r.arrayBuffer());
+  const sr = b.getUint32(24, true), n = (b.byteLength - 44) >> 1, y = new Float32Array(n);
+  for (let i = 0; i < n; i++) y[i] = b.getInt16(44 + i * 2, true) / 32768;
+  return { y, sr };
+}
+// 문장을 200자 안쪽 덩어리로 묶어 앞뒤 흐름(억양)을 살린 채 읽게 함
+function pcChunks(text) {
+  const out = [];
+  for (const p of splitSentences(normalizeKorean(text), 200)) {
+    const last = out[out.length - 1];
+    if (last && last.pause < 0.5 && last.text.length + p.text.length < 200) { last.text += ' ' + p.text; last.pause = p.pause; }
+    else out.push({ ...p });
+  }
+  return out;
+}
+async function renderPc(text, onProg) {
+  const parts = pcChunks(text);
+  if (!parts.length) throw new Error('읽을 글이 없어요.');
+  const out = [];
+  let sr = 24000;
+  for (let i = 0; i < parts.length; i++) {
+    if (stopFlag) throw new Error('멈췄어요.');
+    onProg(i, parts.length);
+    const r = await pcSynth(parts[i].text);
+    sr = r.sr; out.push(r.y);
+    if (parts[i].pause) out.push(dsp.silence(sr, parts[i].pause * +S.pause));
+  }
+  onProg(parts.length, parts.length);
+  return { y: loudness(dsp.concat(out), sr), sr };
+}
+
 async function generate() {
   if (busy) { stopFlag = true; return; }
   const text = S.text.trim();
@@ -365,21 +432,24 @@ async function generate() {
   const st = STYLES.find((x) => x.id === S.style);
   if (st) v.name = `${st.name} · ${v.name}`;
   try {
-    msg('genMsg', engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
+    const pc = S.engine === 'pc';
+    if (pc) v.name = (PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0]).name + ' · PC';
+    msg('genMsg', pc ? 'PC 음성 서버에서 만드는 중…' : engineP ? '만드는 중…' : '처음 한 번 음성 모델(약 145MB)을 내려받고 있어요. 다음부터는 바로 시작돼요.');
     const t0 = performance.now();
-    const y = await render(text, { weights: v.weights, seed: v.seed, speed: +S.speed, pitch: +S.pitch, tone: +S.tone, pause: +S.pause, steps: +S.steps }, (i, n) => {
-      setBar(i / n); msg('genMsg', `문장 ${Math.min(i + 1, n)} / ${n} 만드는 중…`);
-    });
+    const prog = (i, n) => { setBar(i / n); msg('genMsg', `${pc ? '덩어리' : '문장'} ${Math.min(i + 1, n)} / ${n} 만드는 중…`); };
+    const { y, sr } = pc ? await renderPc(text, prog)
+      : { y: await render(text, { weights: v.weights, seed: v.seed, speed: +S.speed, pitch: +S.pitch, tone: +S.tone, pause: +S.pause, steps: +S.steps }, prog), sr: SR };
     const st = audioStats(y);
     diag('만든 소리: ' + fmtStats(st));
     if (st.bad > 0 || st.peak < 0.01) {
+      if (pc) throw new Error('PC 음성 서버가 빈 소리를 돌려줬어요. 서버 폴더의 voice-server.log를 확인해 주세요');
       await resetEngine();
       throw new Error('만든 소리가 비어 있어요. 음성 모델을 새로 받도록 정리했으니 "음성 만들기"를 한 번 더 눌러 주세요');
     }
-    const sec = y.length / SR;
+    const sec = y.length / sr;
     msg('genMsg', `완성! ${fmt(sec)} 길이, ${((performance.now() - t0) / 1000).toFixed(1)}초 걸렸어요. mp3로 바꾸는 중…`);
-    loadPlayer(y, null, `${v.name} · ${text.slice(0, 24)}${text.length > 24 ? '…' : ''}`, text, true);
-    const mp3 = await dsp.mp3Bytes(window.lamejs, y, SR, 128, yieldUI);
+    loadPlayer(y, null, `${v.name} · ${text.slice(0, 24)}${text.length > 24 ? '…' : ''}`, text, true, sr);
+    const mp3 = await dsp.mp3Bytes(window.lamejs, y, sr, 128, yieldUI);
     const blob = new Blob([mp3], { type: 'audio/mpeg' });
     current.mp3 = blob;
     $('dlBtn').disabled = false;
@@ -406,7 +476,7 @@ function loadPlayer(samples, mp3, name, text, autoplay, rate) {
   stopAlt(); stopSample();
   current = { samples, mp3, name, text, rate: rate || SR };
   if (url) URL.revokeObjectURL(url);
-  url = URL.createObjectURL(mp3 || new Blob([dsp.wavBytes(samples, SR)], { type: 'audio/wav' }));
+  url = URL.createObjectURL(mp3 || new Blob([dsp.wavBytes(samples, current.rate)], { type: 'audio/wav' }));
   audio.muted = false; audio.volume = 1;
   audio.src = url;
   $('playBtn').disabled = false;
@@ -751,13 +821,24 @@ if (STALE) {
   renderText(); renderStyles(); renderVoices(); renderSliders(); renderPresets(); renderHist();
   $('text').addEventListener('input', () => { S.text = $('text').value; saveSettings(); renderText(); });
   $('prevBox').addEventListener('toggle', renderText);
-  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.seg button[data-g]').forEach((b) => b.addEventListener('click', () => {
     S.group = b.dataset.g;
     const t = STYLES.find((x) => x.id === S.style);
     if (t && S.group !== 'c') S.voice = 'b' + (S.group === 'm' ? t.m : t.f);
     saveSettings(); renderVoices();
   }));
   $('voices').addEventListener('change', (e) => { if (e.target.name === 'voice') pickVoice(e.target.value); });
+  $('pcVoice').innerHTML = PC_VOICES.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  const renderEngine = () => {
+    document.querySelectorAll('.seg button[data-e]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.e === S.engine)));
+    $('pcBox').hidden = S.engine !== 'pc'; $('webOnly').hidden = S.engine === 'pc';
+    $('pcVoice').value = S.pcVoice; $('pcDesc').value = pcDescNow();
+    pcCheck();
+  };
+  document.querySelectorAll('.seg button[data-e]').forEach((b) => b.addEventListener('click', () => { S.engine = b.dataset.e; saveSettings(); renderEngine(); }));
+  $('pcVoice').addEventListener('change', () => { S.pcVoice = $('pcVoice').value; S.pcDesc = ''; saveSettings(); renderEngine(); });
+  $('pcDesc').addEventListener('input', () => { S.pcDesc = $('pcDesc').value; saveSettings(); });
+  renderEngine();
   for (const k of ['speed', 'pitch', 'tone', 'pause']) $(k).addEventListener('input', () => { S[k] = +$(k).value; S.style = ''; saveSettings(); renderSliders(); renderStyles(); });
   $('styles').addEventListener('click', (e) => { const b = e.target.closest('button[data-style]'); if (b) applyStyle(b.dataset.style); });
   $('steps').addEventListener('change', () => { S.steps = +$('steps').value; saveSettings(); });
@@ -808,6 +889,6 @@ if (STALE) {
   downloadsApi();
   // 페이지를 열면 바로 모델을 받기 시작 (데이터 절약 모드·모바일 데이터면 버튼을 누를 때)
   const con = navigator.connection || {};
-  if (!con.saveData && con.type !== 'cellular') setTimeout(() => ensureEngine().catch(() => {}), 600);
+  if (S.engine !== 'pc' && !con.saveData && con.type !== 'cellular') setTimeout(() => ensureEngine().catch(() => {}), 600);
   else setModel('', '음성 모델은 "음성 만들기"를 누르면 받아요 (약 139MB)');
 }
