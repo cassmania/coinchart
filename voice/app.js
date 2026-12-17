@@ -486,6 +486,18 @@ function pcDescNow() {
   const v = PC_VOICES.find((x) => x.id === S.pcVoice) || PC_VOICES[0];
   return (S.pcDesc || v.d).trim();
 }
+// 목소리를 고르면 서버가 모델을 미리 올림(글 쓰는 동안 불러 둠)
+let pcWarmed = '';
+function pcWarm() {
+  if (S.engine !== 'pc') return;
+  const k = S.pcVoice.startsWith('clone:') ? 'clone' : 'design';
+  if (pcWarmed === k) return;
+  pcWarmed = k;
+  fetch(PC_URL + '/warm', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clone: k === 'clone' }) }).catch(() => { pcWarmed = ''; });
+}
+// 만든 덩어리를 바로바로 이어서 들려줌(다 만들 때까지 기다리지 않음)
+let streamAc = null;
+function streamStop() { if (streamAc) { streamAc.close().catch(() => {}); streamAc = null; } }
 async function pcSynth(text) {
   const r = await fetch(PC_URL + '/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(S.pcVoice.startsWith('clone:') ? { text, voice_id: S.pcVoice.slice(6), language: 'ko' } : { text, instruction: pcDescNow() + AI_FREE, language: 'ko' }) });
   if (!r.ok) throw new Error(r.status === 503 ? await r.text() : 'PC 음성 서버 응답 ' + r.status + ': ' + (await r.text()).slice(0, 200));
@@ -495,33 +507,44 @@ async function pcSynth(text) {
   return { y, sr };
 }
 // 문장을 200자 안쪽 덩어리로 묶어 앞뒤 흐름(억양)을 살린 채 읽게 함
-function pcChunks(text) {
+// 복제 목소리는 짧게(80자) 나눔: 첫 소리가 빨리 나오고, 말 늘이기도 덜함
+function pcChunks(text, max = 200) {
   const out = [];
-  for (const p of splitSentences(normalizeKorean(text), 200)) {
+  for (const p of splitSentences(normalizeKorean(text), max)) {
     const last = out[out.length - 1];
-    if (last && last.pause < 0.5 && last.text.length + p.text.length < 200) { last.text += ' ' + p.text; last.pause = p.pause; }
+    if (last && last.pause < 0.5 && last.text.length + p.text.length < max) { last.text += ' ' + p.text; last.pause = p.pause; }
     else out.push({ ...p });
   }
   return out;
 }
 async function renderPc(text, onProg) {
-  const parts = pcChunks(text);
+  const parts = pcChunks(text, S.pcVoice.startsWith('clone:') ? 80 : 200);
   if (!parts.length) throw new Error('읽을 글이 없어요.');
   const out = [];
   let sr = 24000;
+  stopAlt(); stopSample(); audio.pause(); streamStop();
+  const AC = window.AudioContext || window.webkitAudioContext, ac = streamAc = AC ? new AC() : null;
+  let at = 0;
   for (let i = 0; i < parts.length; i++) {
-    if (stopFlag) throw new Error('멈췄어요.');
+    if (stopFlag) { streamStop(); throw new Error('멈췄어요.'); }
     onProg(i, parts.length);
     const r = await pcSynth(parts[i].text);
     sr = r.sr; out.push(r.y);
-    if (parts[i].pause) out.push(dsp.silence(sr, parts[i].pause * +S.pause));
+    const gap = parts[i].pause ? parts[i].pause * +S.pause : 0;
+    if (gap) out.push(dsp.silence(sr, gap));
+    if (ac && streamAc === ac) {
+      const b = ac.createBuffer(1, r.y.length, sr); b.copyToChannel(r.y, 0);
+      const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination);
+      at = Math.max(at, ac.currentTime + 0.05); src.start(at); at += b.duration + gap;
+      if (i === 0) msg('genMsg', '첫 부분부터 들려드려요. 나머지는 만드는 대로 이어서 나와요…');
+    }
   }
   onProg(parts.length, parts.length);
   return { y: loudness(dsp.concat(out), sr), sr };
 }
 
 async function generate() {
-  if (busy) { stopFlag = true; return; }
+  if (busy) { stopFlag = true; streamStop(); return; }
   // 복제할 녹음을 넣어 두고 바로 "음성 만들기"를 누른 경우: 먼저 저장하고 그 목소리로 읽음
   if (S.engine === 'pc' && $('clFile').files.length) {
     const m = clMissing();
@@ -554,7 +577,8 @@ async function generate() {
     }
     const sec = y.length / sr;
     msg('genMsg', `완성! ${fmt(sec)} 길이, ${((performance.now() - t0) / 1000).toFixed(1)}초 걸렸어요. mp3로 바꾸는 중…`);
-    loadPlayer(y, null, `${v.name} · ${text.slice(0, 24)}${text.length > 24 ? '…' : ''}`, text, true, sr);
+    // PC 엔진은 만들면서 이미 들려줌 → 재생기는 자동 재생하지 않음
+    loadPlayer(y, null, `${v.name} · ${text.slice(0, 24)}${text.length > 24 ? '…' : ''}`, text, !pc, sr);
     const mp3 = await dsp.mp3Bytes(window.lamejs, y, sr, 128, yieldUI);
     const blob = new Blob([mp3], { type: 'audio/mpeg' });
     current.mp3 = blob;
@@ -959,9 +983,11 @@ if (STALE) {
     renderClones();
     pcCheck();
     if (S.engine === 'pc') loadClones();
+    pcWarm();
   };
   document.querySelectorAll('.seg button[data-e]').forEach((b) => b.addEventListener('click', () => { S.engine = b.dataset.e; saveSettings(); renderEngine(); }));
   $('pcVoice').addEventListener('change', () => { S.pcVoice = $('pcVoice').value; S.pcDesc = ''; saveSettings(); renderEngine(); });
+  audio.addEventListener('play', streamStop);
   $('clFile').addEventListener('change', () => { $('clText').value = ''; clTranscribe(); });
   ['clConsent', 'clFile', 'clName', 'clText'].forEach((k) => { $(k).addEventListener('input', syncClSave); $(k).addEventListener('change', syncClSave); });
   $('clSave').addEventListener('click', saveClone);
