@@ -870,7 +870,7 @@ let smpPlaying = '';
 const sampleUrl = (id) => `samples/${id}.mp3?v=${sampleMade}`;
 async function loadSamples() {
   try {
-    const r = await fetch('samples/index.json?v=20261215e', { cache: 'no-cache' });
+    const r = await fetch('samples/index.json?v=20261218c', { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     SAMPLES = j.samples || []; sampleMade = j.made || '';
@@ -887,7 +887,7 @@ function renderSamples() {
   const list = SAMPLES.filter((x) => sampleFilter === 'all' || x.g === sampleFilter);
   g.innerHTML = list.map((x) => `<button type="button" class="smp" data-id="${esc(x.id)}" aria-pressed="${'s:' + x.id === S.voice}">`
     + `<span class="smp-ic" aria-hidden="true">${smpPlaying === x.id ? '❚❚' : '▶'}</span>`
-    + `<span class="smp-tx"><b>${esc(x.style)}</b><span>${esc(x.g === 'f' ? '여성' : '남성')} · ${esc(x.age)} · ${x.f0}Hz</span></span></button>`).join('');
+    + `<span class="smp-tx"><b>${esc(x.style)}</b><span>${esc(x.g === 'f' ? '여성' : '남성')} · ${esc(x.age)}${x.f0 ? ' · ' + x.f0 + 'Hz' : ''}</span></span></button>`).join('');
 }
 function stopSample() {
   if (!smpPlaying) return;
@@ -895,6 +895,12 @@ function stopSample() {
 }
 function applySample(x) {
   stopAlt(); audio.pause();
+  // PC 복제 목소리 샘플: PC 고품질 엔진의 그 복제 목소리로 바꿈(이 PC 서버에 저장된 목소리)
+  if (x.clone) {
+    S.pcVoice = 'clone:' + x.clone; saveSettings();
+    const b = document.querySelector('.seg button[data-e="pc"]'); if (b) b.click();
+    return;
+  }
   S.voice = 's:' + x.id; S.style = '';
   S.sampleCopy = { id: x.id, name: x.name, weights: x.weights, seed: x.seed };
   Object.assign(S, { speed: x.speed, pitch: x.pitch, tone: x.tone, pause: x.pause, steps: x.steps, natural: true });
@@ -911,7 +917,7 @@ function onSample(e) {
     diag('샘플 재생 실패: ' + (err && err.message || err)); smpPlaying = ''; renderSamples();
   });
   renderSamples();
-  msg('sampleMsg', `'${x.name}' 목소리로 맞췄어요. 아래 조절바로 다듬은 뒤 "음성 만들기"를 누르면 이 목소리로 읽어요.`);
+  msg('sampleMsg', x.clone ? `'${x.name}' 복제 목소리로 맞췄어요(PC 고품질). 이 PC의 음성 서버가 켜져 있어야 이 목소리로 읽어요.` : `'${x.name}' 목소리로 맞췄어요. 아래 조절바로 다듬은 뒤 "음성 만들기"를 누르면 이 목소리로 읽어요.`);
 }
 smpAudio.addEventListener('ended', () => { smpPlaying = ''; renderSamples(); });
 
