@@ -44,7 +44,8 @@ const store = {
 };
 let presets = store.get('presets', []);
 // PC 고품질 엔진: 이 PC에서 도는 Rust 음성 서버(Qwen3-TTS) — 한국어 음성 서버 폴더
-const PC_URL = 'http://127.0.0.1:7861';
+const ON_PC = location.host === '127.0.0.1:7861';
+const PC_URL = ON_PC ? '' : 'http://127.0.0.1:7861';
 const AI_FREE = ' Speaks Korean like a real person, natural breathing and small hesitations, varied intonation, never robotic.';
 const PC_VOICES = [
   { id: 'm30-yt', name: '30대 남성 · 편한 유튜버', d: 'A Korean man in his early 30s, casual YouTube creator talking to viewers, friendly and relaxed, conversational pace.' },
@@ -56,7 +57,7 @@ const PC_VOICES = [
   { id: 'm-story', name: '남성 · 능청스러운 썰 풀이', d: 'A Korean man in his late 20s telling a funny story to friends, playful and witty, natural ups and downs, occasional chuckle in the voice.' },
   { id: 'm-lecture', name: '남성 · 강의·설명', d: 'A Korean man in his 40s explaining concepts to students, confident and kind, clear but conversational.' },
 ];
-const S = Object.assign({ engine: 'web', pcVoice: 'm30-yt', pcDesc: '', text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8, natural: true }, store.get('settings', {}));
+const S = Object.assign({ engine: ON_PC ? 'pc' : 'web', pcVoice: 'm30-yt', pcDesc: '', text: SAMPLE_TEXT, voice: 'b0', group: 'f', speed: 1, pitch: 0, tone: 0, pause: 1, style: '', steps: 8, natural: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', S);
 
 // IndexedDB (기록)
@@ -376,7 +377,8 @@ async function pcCheck() {
   clearTimeout(pcTimer);
   if (S.engine !== 'pc') return;
   const h = await pcHealth();
-  const t = !h ? 'PC 음성 서버가 꺼져 있어요. 바탕화면의 "한국어 음성 서버"를 켜 주세요. 브라우저가 "로컬 네트워크 접근"을 물으면 허용해 주세요.'
+  const t = !h ? (ON_PC ? 'PC 음성 서버가 꺼졌어요. 바탕화면의 "한국어 음성 서버"를 다시 켜 주세요.'
+      : 'PC 음성 서버에 닿지 않아요. 바탕화면의 "한국어 음성 서버"를 누르면 열리는 페이지(http://127.0.0.1:7861)에서 쓰는 게 가장 확실해요. 여기서 쓰려면 브라우저가 "로컬 네트워크 접근"을 물을 때 허용해 주세요.')
     : h.state === 'ready' ? 'PC 음성 서버 준비됨 · Qwen3-TTS 1.7B'
     : h.state === 'loading' ? 'PC 음성 서버가 모델을 불러오는 중이에요(처음 켤 때 2분쯤)…'
     : 'PC 음성 서버 오류: ' + (h.error || '알 수 없음');
