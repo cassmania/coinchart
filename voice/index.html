@@ -136,8 +136,8 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
           <textarea id="pcDesc" rows="3" maxlength="400" style="width:100%;min-height:72px"></textarea></div>
         <details id="cloneBox" style="margin-top:12px"><summary><b>목소리 복제</b> · 3~12초 녹음으로 그 목소리처럼 읽기</summary>
           <div class="slider"><label for="clName">이름</label><input type="text" id="clName" maxlength="40" style="width:100%"></div>
-          <div class="slider"><label for="clFile">녹음 파일 <span class="small">(wav·mp3·m4a, 3~12초, 한 사람만, 잡음 적게)</span></label><input type="file" id="clFile" accept="audio/*"></div>
-          <div class="slider"><label for="clText">녹음에서 말한 내용 그대로</label><textarea id="clText" rows="3" maxlength="400" style="width:100%;min-height:72px"></textarea></div>
+          <div class="slider"><label for="clFile">녹음 파일 <span class="small">(wav·mp3·m4a, 한 사람만, 배경음악·효과음 없이. 12초 넘으면 앞 12초만)</span></label><input type="file" id="clFile" accept="audio/*"></div>
+          <div class="slider"><label for="clText">녹음에서 말한 내용 그대로 <span class="small">(녹음을 고르면 자동으로 받아 적어요)</span></label><textarea id="clText" rows="3" maxlength="400" style="width:100%;min-height:72px"></textarea></div>
           <label class="consent"><input type="checkbox" id="clConsent"><span>본인 목소리이거나 사용 동의를 받은 녹음이에요. 녹음은 이 PC의 서버 폴더에만 저장돼요.</span></label>
           <button type="button" id="clSave" disabled>복제 목소리 저장</button>
           <div class="msg" id="clMsg" role="status"></div>
@@ -277,6 +277,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js?v=20261218a"></script>
+<script type="module" src="app.js?v=20261218b"></script>
 </body>
 </html>

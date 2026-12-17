@@ -419,30 +419,52 @@ function syncClSave() {
   const f = $('clFile').files[0];
   if (f && !$('clName').value.trim()) $('clName').value = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
   const m = clMissing();
+  if (clBusy) m.unshift('대본 받아쓰기 끝나기를 기다리기');
   $('clSave').disabled = m.length > 0;
   if (f) msg('clMsg', m.length ? '저장하려면 더 넣어 주세요: ' + m.join(', ') : '준비됐어요. "복제 목소리 저장"이나 "음성 만들기"를 누르면 저장한 뒤 이 목소리로 읽어요.', m.length > 0);
+}
+// 복제 녹음 → 앞 12초만, sr Hz 모노 WAV base64 (저장은 24k, 받아쓰기는 16k. 같은 구간이라 대본이 녹음과 맞음)
+const CL_MAX = 12;
+async function clWav(sr) {
+  const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+  let buf;
+  try { buf = await ac.decodeAudioData(await $('clFile').files[0].arrayBuffer()); } finally { ac.close(); }
+  if (buf.duration < 3) throw new Error('녹음이 3초보다 짧아요');
+  const sec = Math.min(buf.duration, CL_MAX);
+  const off = new OfflineAudioContext(1, Math.ceil(sec * sr), sr);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const x = (await off.startRendering()).getChannelData(0);
+  const st = audioStats(x);
+  if (st.peak < 0.01) throw new Error('녹음에 소리가 거의 없어요');
+  const g = 0.9 / st.peak, y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) y[i] = x[i] * g;
+  const w = dsp.wavBytes(y, sr);
+  let bin = ''; for (let i = 0; i < w.length; i += 0x8000) bin += String.fromCharCode.apply(null, w.subarray(i, i + 0x8000));
+  return { b64: btoa(bin), cut: buf.duration > CL_MAX + 0.5, full: buf.duration };
+}
+// 녹음을 고르면 서버(Whisper)가 대본을 받아 적음. 사람이 적으면 녹음과 어긋나 복제가 꼬임
+let clBusy = false;
+async function clTranscribe() {
+  if (!$('clFile').files.length || S.engine !== 'pc') return;
+  clBusy = true; syncClSave();
+  try {
+    const w = await clWav(16000);
+    msg('clMsg', (w.cut ? `녹음이 ${w.full.toFixed(0)}초라 앞 ${CL_MAX}초만 써요. ` : '') + '대본을 받아 적는 중… (20초쯤, 처음 한 번은 모델 1.6GB를 내려받아 몇 분 걸려요)');
+    const r = await fetch(PC_URL + '/transcribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wav: w.b64 }) });
+    if (!r.ok) throw new Error(await r.text());
+    $('clText').value = (await r.json()).text || '';
+    clBusy = false; syncClSave();
+    if ($('clText').value) msg('clMsg', '대본을 받아 적었어요. 틀린 글자가 있으면 녹음 그대로 고쳐 주세요.' + (w.cut ? ` (앞 ${CL_MAX}초 부분)` : ''));
+    else msg('clMsg', '녹음에서 말소리를 찾지 못했어요. 말소리가 또렷한 녹음을 넣어 주세요.', true);
+  } catch (e) { clBusy = false; syncClSave(); msg('clMsg', '대본을 받아 적지 못했어요: ' + (e.message || e) + ' · 직접 적어도 돼요', true); }
 }
 async function saveClone() {
   $('clSave').disabled = true;
   try {
     msg('clMsg', '녹음을 24kHz로 바꾸는 중…');
-    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
-    let buf;
-    try { buf = await ac.decodeAudioData(await $('clFile').files[0].arrayBuffer()); } finally { ac.close(); }
-    const sec = buf.duration;
-    if (sec < 3) throw new Error('녹음이 3초보다 짧아요');
-    if (sec > 12.5) throw new Error(`녹음이 ${sec.toFixed(0)}초예요. 3~12초로 잘라서 넣고, 대본도 그 부분만 적어 주세요 (길면 아주 느려져요)`);
-    const off = new OfflineAudioContext(1, Math.ceil(sec * 24000), 24000);
-    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-    const x = (await off.startRendering()).getChannelData(0);
-    const st = audioStats(x);
-    if (st.peak < 0.01) throw new Error('녹음에 소리가 거의 없어요');
-    const g = 0.9 / st.peak, y = new Float32Array(x.length);
-    for (let i = 0; i < x.length; i++) y[i] = x[i] * g;
-    const w = dsp.wavBytes(y, 24000);
-    let bin = ''; for (let i = 0; i < w.length; i += 0x8000) bin += String.fromCharCode.apply(null, w.subarray(i, i + 0x8000));
+    const w = await clWav(24000);
     msg('clMsg', '서버에 저장하는 중…');
-    const r = await fetch(PC_URL + '/voices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: $('clName').value.trim(), ref_text: $('clText').value.trim(), wav: btoa(bin) }) });
+    const r = await fetch(PC_URL + '/voices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: $('clName').value.trim(), ref_text: $('clText').value.trim(), wav: w.b64 }) });
     if (!r.ok) throw new Error(await r.text());
     const m = await r.json();
     S.pcVoice = 'clone:' + m.id; saveSettings();
@@ -934,6 +956,7 @@ if (STALE) {
   };
   document.querySelectorAll('.seg button[data-e]').forEach((b) => b.addEventListener('click', () => { S.engine = b.dataset.e; saveSettings(); renderEngine(); }));
   $('pcVoice').addEventListener('change', () => { S.pcVoice = $('pcVoice').value; S.pcDesc = ''; saveSettings(); renderEngine(); });
+  $('clFile').addEventListener('change', () => { $('clText').value = ''; clTranscribe(); });
   ['clConsent', 'clFile', 'clName', 'clText'].forEach((k) => { $(k).addEventListener('input', syncClSave); $(k).addEventListener('change', syncClSave); });
   $('clSave').addEventListener('click', saveClone);
   $('clList').addEventListener('click', onClone);
