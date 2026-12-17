@@ -43,6 +43,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('kvs.' + k, JSON.stringify(v)); } catch {} },
 };
 let presets = store.get('presets', []);
+// 저장소의 voices.json 에 든 목소리(모든 사람에게 보임, 지우기·이름 바꾸기 없음)
+let shared = [];
+const allPresets = () => [...presets, ...shared.filter((s) => !presets.some((p) => p.id === s.id))];
 // PC 고품질 엔진: 이 PC에서 도는 Rust 음성 서버(Qwen3-TTS) — 한국어 음성 서버 폴더
 const ON_PC = location.host === '127.0.0.1:7861';
 const PC_URL = ON_PC ? '' : 'http://127.0.0.1:7861';
@@ -279,7 +282,7 @@ function currentVoice() {
     if (S.sampleCopy && S.sampleCopy.id === S.voice.slice(2)) return { name: S.sampleCopy.name, weights: S.sampleCopy.weights, seed: S.sampleCopy.seed };
   }
   if (S.voice.startsWith('c:')) {
-    const p = presets.find((x) => x.id === S.voice.slice(2));
+    const p = allPresets().find((x) => x.id === S.voice.slice(2));
     if (p) return { name: p.name, weights: p.weights, seed: p.seed };
   }
   const i = +S.voice.slice(1) || 0;
@@ -288,7 +291,7 @@ function currentVoice() {
 function renderVoices() {
   document.querySelectorAll('.seg button[data-g]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === S.group)));
   let items = [];
-  if (S.group === 'c') items = presets.map((p) => ({ key: 'c:' + p.id, name: p.name, desc: p.from === '분석' ? '샘플 분석으로 만든 목소리' : '직접 만든 목소리' }));
+  if (S.group === 'c') items = allPresets().map((p) => ({ key: 'c:' + p.id, name: p.name, desc: p.shared ? '기본 제공 목소리' : p.from === '분석' ? '샘플 분석으로 만든 목소리' : '직접 만든 목소리' }));
   else BASE.forEach((b, i) => { if ((S.group === 'f') === i < 5) items.push({ key: 'b' + i, name: b.name, desc: b.desc }); });
   $('voices').innerHTML = items.length
     ? items.map((v) => `<label class="chip"><input type="radio" name="voice" value="${esc(v.key)}" ${v.key === S.voice ? 'checked' : ''}><b>${esc(v.name)}</b><span>${esc(v.desc)}</span></label>`).join('')
@@ -324,7 +327,7 @@ function renderSliders() {
 function pickVoice(key) {
   S.voice = key;
   if (key.startsWith('c:')) {
-    const p = presets.find((x) => x.id === key.slice(2));
+    const p = allPresets().find((x) => x.id === key.slice(2));
     if (p) Object.assign(S, { speed: p.speed, pitch: p.pitch, tone: p.tone, pause: p.pause ?? 1 });
   }
   S.style = '';
@@ -723,7 +726,7 @@ function savePreset(from) {
 }
 function renderPresets() {
   $('presets').innerHTML = presets.length ? presets.map((p) => `<li><div><div class="t">${esc(p.name)}</div><div class="small">${p.from === '분석' ? '샘플 분석' : '직접 저장'} · 높낮이 ${p.pitch > 0 ? '+' : ''}${p.pitch} · 속도 ${(+p.speed).toFixed(2)}배</div></div>
-    <div class="acts"><button type="button" data-a="use" data-id="${esc(p.id)}">쓰기</button><button type="button" data-a="ren" data-id="${esc(p.id)}">이름</button><button type="button" data-a="del" data-id="${esc(p.id)}" aria-label="지우기">✕</button></div></li>`).join('')
+    <div class="acts"><button type="button" data-a="use" data-id="${esc(p.id)}">쓰기</button><button type="button" data-a="exp" data-id="${esc(p.id)}" aria-label="목소리 파일로 내보내기">파일로</button><button type="button" data-a="ren" data-id="${esc(p.id)}">이름</button><button type="button" data-a="del" data-id="${esc(p.id)}" aria-label="지우기">✕</button></div></li>`).join('')
     : '<li><span class="empty">아직 없어요.</span></li>';
 }
 let renaming = null;
@@ -732,6 +735,14 @@ function onPreset(e) {
   if (!b) return;
   const p = presets.find((x) => x.id === b.dataset.id);
   if (!p) return;
+  if (b.dataset.a === 'exp') {
+    const { id, name, from, weights, seed, pitch, speed, tone, pause, analysis } = p;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ id, name, from, weights, seed, pitch, speed, tone, pause, analysis }, null, 1)], { type: 'application/json' }));
+    a.download = `voice-${name.replace(/[\\/:*?"<>|]/g, '_')}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return;
+  }
   if (b.dataset.a === 'use') { S.group = 'c'; pickVoice('c:' + p.id); renderVoices(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   if (b.dataset.a === 'del') {
     if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '정말?'; setTimeout(() => { b.dataset.confirm = ''; b.textContent = '✕'; }, 3000); return; }
@@ -821,6 +832,10 @@ if (STALE) {
   diag('화면 준비 완료' + (window.claude ? ' (Claude 페이지)' : ''));
   $('text').value = S.text;
   renderText(); renderStyles(); renderVoices(); renderSliders(); renderPresets(); renderHist();
+  fetch('voices.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((list) => {
+    shared = (Array.isArray(list) ? list : []).filter((p) => p && p.id && Array.isArray(p.weights)).map((p) => ({ ...p, shared: true }));
+    renderVoices();
+  }).catch(() => {});
   $('text').addEventListener('input', () => { S.text = $('text').value; saveSettings(); renderText(); });
   $('prevBox').addEventListener('toggle', renderText);
   document.querySelectorAll('.seg button[data-g]').forEach((b) => b.addEventListener('click', () => {
