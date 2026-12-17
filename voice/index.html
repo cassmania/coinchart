@@ -134,16 +134,16 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
         <div class="slider"><label for="pcVoice">목소리</label><select id="pcVoice"></select></div>
         <div class="slider"><label for="pcDesc">목소리 설명 <span class="small">(바꿔 써도 돼요 · 영어가 가장 정확)</span></label>
           <textarea id="pcDesc" rows="3" maxlength="400" style="width:100%;min-height:72px"></textarea></div>
-        <details id="cloneBox" style="margin-top:12px"><summary><b>목소리 복제</b> · 3~30초 녹음으로 그 목소리처럼 읽기</summary>
+        <details id="cloneBox" style="margin-top:12px"><summary><b>목소리 복제</b> · 3~12초 녹음으로 그 목소리처럼 읽기</summary>
           <div class="slider"><label for="clName">이름</label><input type="text" id="clName" maxlength="40" style="width:100%"></div>
-          <div class="slider"><label for="clFile">녹음 파일 <span class="small">(wav·mp3·m4a, 3~30초, 한 사람만, 잡음 적게. 30초 넘으면 앞 30초만)</span></label><input type="file" id="clFile" accept="audio/*"></div>
+          <div class="slider"><label for="clFile">녹음 파일 <span class="small">(wav·mp3·m4a, 3~12초, 한 사람만, 잡음 적게)</span></label><input type="file" id="clFile" accept="audio/*"></div>
           <div class="slider"><label for="clText">녹음에서 말한 내용 그대로</label><textarea id="clText" rows="3" maxlength="400" style="width:100%;min-height:72px"></textarea></div>
           <label class="consent"><input type="checkbox" id="clConsent"><span>본인 목소리이거나 사용 동의를 받은 녹음이에요. 녹음은 이 PC의 서버 폴더에만 저장돼요.</span></label>
           <button type="button" id="clSave" disabled>복제 목소리 저장</button>
           <div class="msg" id="clMsg" role="status"></div>
           <ul class="list" id="clList"></ul>
         </details>
-        <p class="small" style="margin:6px 0 0">이 PC의 그래픽카드에서 Qwen3-TTS 모델이 읽어요. 글은 이 PC 밖으로 나가지 않아요. 1초 분량을 만드는 데 2~3초쯤 걸려요.</p>
+        <p class="small" style="margin:6px 0 0">이 PC에서 Qwen3-TTS 모델이 읽어요. 글은 이 PC 밖으로 나가지 않아요. 1초 분량을 만드는 데 2~3초쯤 걸려요.</p>
       </div>
       <div id="webOnly">
       <p class="small" style="margin:8px 0 0">말투 프리셋 · 한 번 누르면 목소리·속도·높낮이·음색·쉼이 한꺼번에 맞춰져요</p>
@@ -277,6 +277,6 @@ footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:13px;color
 }
 </script>
 <script src="vendor/lame.min.js"></script>
-<script type="module" src="app.js?v=20261217e"></script>
+<script type="module" src="app.js?v=20261218a"></script>
 </body>
 </html>

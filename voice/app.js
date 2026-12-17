@@ -382,8 +382,9 @@ async function pcCheck() {
   const h = await pcHealth();
   const t = !h ? (ON_PC ? 'PC 음성 서버가 꺼졌어요. 바탕화면의 "한국어 음성 서버"를 다시 켜 주세요.'
       : 'PC 음성 서버에 닿지 않아요. 바탕화면의 "한국어 음성 서버"를 누르면 열리는 페이지(http://127.0.0.1:7861)에서 쓰는 게 가장 확실해요. 여기서 쓰려면 브라우저가 "로컬 네트워크 접근"을 물을 때 허용해 주세요.')
-    : h.state === 'ready' ? 'PC 음성 서버 준비됨 · Qwen3-TTS 1.7B'
-    : h.state === 'loading' ? 'PC 음성 서버가 모델을 불러오는 중이에요(처음 켤 때 2분쯤)…'
+    : h.state === 'ready' ? 'PC 음성 서버 준비됨 · ' + (h.loaded === 'clone' ? '복제 모델' : '설명 목소리 모델') + '이 올라 있어요'
+    : h.state === 'idle' ? 'PC 음성 서버 준비됨 · 메모리 아끼려고 모델은 내려 둔 상태예요. 첫 생성 때 모델을 불러오느라 10초~1분 더 걸려요'
+    : h.state === 'loading' ? 'PC 음성 서버가 모델을 불러오는 중이에요(10초~1분)…'
     : 'PC 음성 서버 오류: ' + (h.error || '알 수 없음');
   $('pcStatus').textContent = t;
   if (!h || h.state === 'loading') pcTimer = setTimeout(pcCheck, 4000);
@@ -396,17 +397,20 @@ async function loadClones() {
 function renderClones() {
   const sel = $('pcVoice');
   sel.innerHTML = '<optgroup label="목소리 설명으로 만들기">' + PC_VOICES.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('') + '</optgroup>'
-    + (clones.length ? '<optgroup label="복제한 목소리">' + clones.map((c) => `<option value="clone:${esc(c.id)}">${esc(c.name)} (복제)</option>`).join('') + '</optgroup>' : '');
+    + (clones.length ? '<optgroup label="복제한 목소리">' + clones.map((c) => `<option value="clone:${esc(c.id)}">${esc(c.name)} (복제${c.sec > 12.5 ? ' · 녹음이 길어 못 씀' : ''})</option>`).join('') + '</optgroup>' : '');
   if (S.pcVoice.startsWith('clone:') && !clones.some((c) => 'clone:' + c.id === S.pcVoice)) S.pcVoice = PC_VOICES[0].id;
   sel.value = S.pcVoice;
   $('pcDesc').closest('.slider').hidden = S.pcVoice.startsWith('clone:');
-  $('clList').innerHTML = clones.map((c) => `<li><div><div class="t">${esc(c.name)}</div><div class="small">${(+c.sec).toFixed(1)}초 녹음 · ${esc(c.ref_text.slice(0, 40))}${c.ref_text.length > 40 ? '…' : ''}</div></div><div class="acts"><button type="button" data-a="use" data-id="${esc(c.id)}">쓰기</button><button type="button" data-a="del" data-id="${esc(c.id)}" aria-label="지우기">✕</button></div></li>`).join('');
+  $('clList').innerHTML = clones.map((c) => `<li><div><div class="t">${esc(c.name)}</div><div class="small">${(+c.sec).toFixed(1)}초 녹음${c.sec > 12.5 ? ' · 너무 길어요, 3~12초로 다시 저장해 주세요' : ''} · ${esc(c.ref_text.slice(0, 40))}${c.ref_text.length > 40 ? '…' : ''}</div></div><div class="acts"><button type="button" data-a="use" data-id="${esc(c.id)}">쓰기</button><button type="button" data-a="del" data-id="${esc(c.id)}" aria-label="지우기">✕</button></div></li>`).join('');
 }
 // 복제 저장에 빠진 것 (없으면 빈 배열)
 function clMissing() {
   const m = [];
   if (!$('clFile').files.length) m.push('녹음 파일');
-  if (!$('clText').value.trim()) m.push('녹음에서 말한 내용(대본)');
+  const clt = $('clText').value.trim();
+  if (!clt) m.push('녹음에서 말한 내용(대본)');
+  // 예시 글을 대본으로 넣으면 녹음과 안 맞아 소리가 꼬임(2026-12-18 실제 사례)
+  else if (clt.includes(SAMPLE_TEXT.split('\n')[0].trim())) m.push('대본(예시 글 말고 녹음에서 실제로 말한 내용)');
   if (!$('clName').value.trim()) m.push('이름');
   if (!$('clConsent').checked) m.push('동의 체크');
   return m;
@@ -425,8 +429,9 @@ async function saveClone() {
     const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
     let buf;
     try { buf = await ac.decodeAudioData(await $('clFile').files[0].arrayBuffer()); } finally { ac.close(); }
-    const sec = Math.min(buf.duration, 30);
+    const sec = buf.duration;
     if (sec < 3) throw new Error('녹음이 3초보다 짧아요');
+    if (sec > 12.5) throw new Error(`녹음이 ${sec.toFixed(0)}초예요. 3~12초로 잘라서 넣고, 대본도 그 부분만 적어 주세요 (길면 아주 느려져요)`);
     const off = new OfflineAudioContext(1, Math.ceil(sec * 24000), 24000);
     const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
     const x = (await off.startRendering()).getChannelData(0);
@@ -443,7 +448,7 @@ async function saveClone() {
     S.pcVoice = 'clone:' + m.id; saveSettings();
     $('clFile').value = ''; $('clName').value = ''; $('clText').value = ''; $('clConsent').checked = false;
     await loadClones();
-    msg('clMsg', `저장했어요. 목소리 칸에서 "${m.name} (복제)"가 골라졌어요. 서버를 켠 뒤 처음 읽을 때는 복제 모델을 불러오느라 1~2분 더 걸려요.`);
+    msg('clMsg', `저장했어요. 목소리 칸에서 "${m.name} (복제)"가 골라졌어요. 처음 읽을 때는 복제 모델을 불러오느라 10초쯤 더 걸려요.`);
   } catch (e) { msg('clMsg', '저장하지 못했어요: ' + (e.message || e), true); }
   syncClSave();
 }
